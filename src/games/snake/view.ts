@@ -59,7 +59,10 @@ function createArrowSvg(direction: Direction): SVGElement {
   return svg;
 }
 
-function makeStat(labelText: string, valueId: string): {
+function makeStat(
+  labelText: string,
+  valueId: string,
+): {
   root: HTMLElement;
   valueEl: HTMLElement;
 } {
@@ -235,7 +238,10 @@ export function mountSnakeGame(
     const isPaused = state.status === 'paused';
     pauseBtn.disabled = !isPlaying && !isPaused;
     pauseBtn.textContent = isPaused ? 'Resume' : 'Pause';
-    pauseBtn.setAttribute('aria-label', isPaused ? 'Resume game' : 'Pause game');
+    pauseBtn.setAttribute(
+      'aria-label',
+      isPaused ? 'Resume game' : 'Pause game',
+    );
 
     if (state.status === 'playing') {
       overlay.hidden = true;
@@ -249,7 +255,8 @@ export function mountSnakeGame(
     overlayScore.textContent =
       state.status === 'ready' ? '' : `Score ${state.score}`;
     overlayBadge.hidden =
-      !newBestThisRun || (state.status !== 'won' && state.status !== 'gameover');
+      !newBestThisRun ||
+      (state.status !== 'won' && state.status !== 'gameover');
     overlayHint.hidden = state.status !== 'ready';
   };
 
@@ -383,7 +390,10 @@ export function mountSnakeGame(
     if (activePointerId !== e.pointerId) return;
     const dx = e.clientX - swipeOriginX;
     const dy = e.clientY - swipeOriginY;
-    if (Math.abs(dx) < SWIPE_THRESHOLD_PX && Math.abs(dy) < SWIPE_THRESHOLD_PX) {
+    if (
+      Math.abs(dx) < SWIPE_THRESHOLD_PX &&
+      Math.abs(dy) < SWIPE_THRESHOLD_PX
+    ) {
       return;
     }
     const dir: Direction =
@@ -467,9 +477,21 @@ export function mountSnakeGame(
   window.addEventListener('blur', autoPause, listenerOpts);
   window.addEventListener('pointerup', handleBoardPointerEnd, listenerOpts);
   window.addEventListener('pointercancel', handleBoardPointerEnd, listenerOpts);
-  document.addEventListener('visibilitychange', handleVisibilityChange, listenerOpts);
-  boardFrame.addEventListener('pointerdown', handleBoardPointerDown, listenerOpts);
-  boardFrame.addEventListener('pointermove', handleBoardPointerMove, listenerOpts);
+  document.addEventListener(
+    'visibilitychange',
+    handleVisibilityChange,
+    listenerOpts,
+  );
+  boardFrame.addEventListener(
+    'pointerdown',
+    handleBoardPointerDown,
+    listenerOpts,
+  );
+  boardFrame.addEventListener(
+    'pointermove',
+    handleBoardPointerMove,
+    listenerOpts,
+  );
   boardFrame.addEventListener(
     'lostpointercapture',
     handleBoardPointerEnd,

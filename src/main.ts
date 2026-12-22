@@ -1,11 +1,7 @@
 import './styles/tokens.css';
 import './styles/main.css';
 
-import {
-  createBackIcon,
-  createSoundToggleButton,
-  renderHub,
-} from './app/hub';
+import { createBackIcon, createSoundToggleButton, renderHub } from './app/hub';
 import { formatRoute, parseHash, type Route } from './app/router';
 import { GAMES, getGameById } from './games/registry';
 import type { GameHandle } from './games/types';

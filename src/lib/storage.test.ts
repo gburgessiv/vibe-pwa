@@ -46,7 +46,9 @@ describe('createStore', () => {
     const store = createStore(raw);
     expect(store.setHighScore('snake', Number.MAX_SAFE_INTEGER)).toBe(true);
     expect(store.getHighScore('snake')).toBe(Number.MAX_SAFE_INTEGER);
-    expect(store.setHighScore('snake', Number.MAX_SAFE_INTEGER + 1)).toBe(false);
+    expect(store.setHighScore('snake', Number.MAX_SAFE_INTEGER + 1)).toBe(
+      false,
+    );
   });
 
   it('ignores equal, lower, zero, negative, fractional, and non-finite scores', () => {

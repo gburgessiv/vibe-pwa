@@ -1,5 +1,6 @@
 import js from '@eslint/js';
 import { defineConfig, globalIgnores } from 'eslint/config';
+import eslintConfigPrettier from 'eslint-config-prettier/flat';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
@@ -42,6 +43,12 @@ export default defineConfig([
     files: ['src/**/*.{test,spec}.ts', '*.config.{js,ts}'],
     languageOptions: {
       globals: globals.node,
+    },
+  },
+  eslintConfigPrettier,
+  {
+    rules: {
+      'no-unexpected-multiline': 'error',
     },
   },
 ]);
