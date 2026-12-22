@@ -8,6 +8,9 @@ A lightweight, offline-first TypeScript Progressive Web App (PWA) hosting simple
 - **Extensible game hub**: Hash-routed selector (`#/` and `#/play/<id>`) backed by a small `GameModule` interface and registry.
 - **Proof-of-concept Snake**: Pure grid engine with 2-step turn buffering, tail-vacation handling, progressive speed curve, HiDPI Canvas 2D renderer, touch swipe + on-screen D-pad + keyboard controls, auto-pause on tab/window blur or backgrounding, and persisted high scores.
 - **Brick Shuffle**: Original 6×6 sliding-block puzzle game with 300 prebuilt BFS-verified puzzles (100 Easy, 100 Medium, 100 Hard), smooth pointer dragging + keyboard controls, Undo/Reset/Hint, optimal-par tracking, and a scrollable Level Picker.
+- **Block Fit**: 10×10 polyomino line-clearing puzzle with 19 normalized shapes, streak bonuses, touch-lifted drag ghost + tap-to-place + keyboard controls, and persisted best scores.
+- **2048**: 4×4 tile-merging game with strict single-merge-per-turn rules, smooth transform-animated slides, 20-step Undo (session-only), swipe + keyboard controls, Keep Going past 2048, and persisted active board state and best score.
+- **Minesweeper**: Classic mine-sweeping game with Easy (`9×9`, 10), Medium (`12×12`, 24), and Hard (`16×16`, 45) presets, 3×3 safe first click, Dig/Flag toggle, touch long-press + right-click / `F`-key flagging, chord reveals, timer that auto-pauses when backgrounded, scrollable board well, per-difficulty best times, and cumulative win tracking.
 - **Safe local persistence & audio**: In-memory session fallback when `localStorage` is blocked or full, plus optional Web Audio cues and subtle haptics gated by a persistent mute toggle.
 
 ## Scripts
