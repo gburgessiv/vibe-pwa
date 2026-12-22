@@ -298,6 +298,8 @@ export function mount2048(
 
   const doRestart = (): void => {
     swipe = null;
+    tileEls.clear();
+    tileLayer.replaceChildren();
     state = createInitialState(rng);
     persist();
     statusAnnouncer.textContent = '';

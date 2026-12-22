@@ -8,6 +8,24 @@ import {
   type ClearedLines,
 } from './types.ts';
 
+export const GRID_PAD_PX = 2;
+export const GRID_GAP_PX = 2;
+export const TOUCH_LIFT_PX = 70;
+
+export interface GridRect {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface DragPlacement {
+  readonly ghostCellPx: number;
+  readonly ghostLeft: number;
+  readonly ghostTop: number;
+  readonly target: { readonly row: number; readonly col: number } | null;
+}
+
 function defineShape(
   id: string,
   color: number,
@@ -306,4 +324,37 @@ export function placePiece(
     gameOver: !hasAnyValidMove(nextBoard, nextTray),
     lastCleared: cleared,
   };
+}
+
+export function computeDragPlacement(
+  rect: GridRect,
+  shape: BlockShape,
+  clientX: number,
+  clientY: number,
+  isTouch: boolean,
+  board: readonly number[],
+): DragPlacement {
+  const usableW = rect.width - 2 * GRID_PAD_PX - (BOARD_SIZE - 1) * GRID_GAP_PX;
+  const usableH =
+    rect.height - 2 * GRID_PAD_PX - (BOARD_SIZE - 1) * GRID_GAP_PX;
+  const cellW = usableW / BOARD_SIZE;
+  const cellH = usableH / BOARD_SIZE;
+  const ghostCellPx = Math.max(4, Math.floor(Math.max(0, cellW)));
+  const ghostWidth =
+    shape.width * ghostCellPx + (shape.width - 1) * GRID_GAP_PX;
+  const ghostHeight =
+    shape.height * ghostCellPx + (shape.height - 1) * GRID_GAP_PX;
+  const lift = isTouch ? TOUCH_LIFT_PX : 0;
+  const ghostLeft = clientX - ghostWidth / 2;
+  const ghostTop = clientY - ghostHeight / 2 - lift;
+
+  if (cellW <= 0 || cellH <= 0) {
+    return { ghostCellPx, ghostLeft, ghostTop, target: null };
+  }
+  const stepX = cellW + GRID_GAP_PX;
+  const stepY = cellH + GRID_GAP_PX;
+  const row = Math.round((ghostTop - (rect.top + GRID_PAD_PX)) / stepY);
+  const col = Math.round((ghostLeft - (rect.left + GRID_PAD_PX)) / stepX);
+  const target = canPlace(board, shape, row, col) ? { row, col } : null;
+  return { ghostCellPx, ghostLeft, ghostTop, target };
 }

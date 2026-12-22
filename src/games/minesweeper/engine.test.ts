@@ -2,11 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { createRng } from '../../lib/rng.ts';
 import {
   chordCell,
+  createClock,
   createInitialState,
+  finalizeWinClock,
   getNeighborIndices,
   parseBestTimes,
+  pauseClock,
+  readClockSeconds,
   recordBestTime,
   revealCell,
+  startClock,
   toggleFlag,
 } from './engine.ts';
 import { PRESETS, type Cell, type MinesweeperState } from './types.ts';
@@ -107,23 +112,32 @@ describe('minesweeper engine', () => {
     }
   });
 
-  it('falls back to single-cell first-click safety when the board is too small for 3x3', () => {
-    const tiny = freezeState(
-      buildCustomState(2, 2, [], {
-        mineCount: 3,
-        status: 'ready',
-      }),
+  it('preserves pre-placed flags inside safe zone and on guaranteed generated mines', () => {
+    // Flag neighbor cell 1 inside cell 0's 3x3 safe zone before first click
+    let ready = freezeState(createInitialState('easy'));
+    ready = freezeState(toggleFlag(ready, 1));
+    const afterSafe = revealCell(ready, 0, createRng(7));
+    expect(afterSafe.cells[1]?.isMine).toBe(false);
+    expect(afterSafe.cells[1]?.flagged).toBe(true);
+    expect(afterSafe.cells[1]?.revealed).toBe(false);
+    expect(afterSafe.flagCount).toBe(1);
+
+    // 2x2 with 3 mines guarantees cells 1, 2, 3 are all mines regardless of seed
+    let tiny = freezeState(
+      buildCustomState(2, 2, [], { mineCount: 3, status: 'ready' }),
     );
-    const after = revealCell(tiny, 0, createRng(11));
-    expect(after.cells[0]?.isMine).toBe(false);
-    expect(after.cells[0]?.revealed).toBe(true);
-    expect(after.cells.filter((c) => c.isMine)).toHaveLength(3);
-    expect(after.status).toBe('won');
-    expect(after.flagCount).toBe(3);
+    tiny = freezeState(toggleFlag(tiny, 1));
+    const afterTiny = revealCell(tiny, 0, createRng(11));
+    expect(afterTiny.cells[0]?.isMine).toBe(false);
+    expect(afterTiny.cells[0]?.revealed).toBe(true);
+    expect(afterTiny.cells[1]?.isMine).toBe(true);
+    expect(afterTiny.cells[1]?.flagged).toBe(true);
+    expect(afterTiny.cells.filter((c) => c.isMine)).toHaveLength(3);
+    expect(afterTiny.status).toBe('won');
+    expect(afterTiny.flagCount).toBe(3);
   });
 
   it('flood-fills zero regions on rectangular boards while respecting flags', () => {
-    // 3x4 with mine at bottom-right (11). Flag cell (1,1)=5 before revealing (0,0)=0.
     let state = freezeState(buildCustomState(3, 4, [11]));
     state = freezeState(toggleFlag(state, 5));
     expect(state.flagCount).toBe(1);
@@ -148,24 +162,23 @@ describe('minesweeper engine', () => {
     expect(chordCell(lost, 1)).toBe(lost);
   });
 
-  it('toggles flags on and off, protects flagged cells, and guards invalid indices', () => {
+  it('toggles flags on and off, protects flagged cells, and guards invalid or revealed indices', () => {
     let state = freezeState(createInitialState('easy'));
     state = freezeState(toggleFlag(state, 20));
     expect(state.flagCount).toBe(1);
     expect(revealCell(state, 20, createRng(1))).toBe(state);
 
-    // Unflagging decrements flagCount
     const unflagged = toggleFlag(state, 20);
     expect(unflagged.flagCount).toBe(0);
     expect(unflagged.cells[20]?.flagged).toBe(false);
 
-    // First click elsewhere keeps flag on cell 20
     const playing = revealCell(state, 0, createRng(5));
     expect(playing.cells[20]?.flagged).toBe(true);
     expect(playing.flagCount).toBe(1);
 
-    // Cannot flag revealed cells or invalid indices
+    // Already-revealed cell is a no-op for both flag and reveal
     expect(toggleFlag(playing, 0)).toBe(playing);
+    expect(revealCell(playing, 0, createRng(1))).toBe(playing);
     expect(toggleFlag(playing, -1)).toBe(playing);
     expect(toggleFlag(playing, 81)).toBe(playing);
     expect(toggleFlag(playing, 1.5)).toBe(playing);
@@ -174,33 +187,54 @@ describe('minesweeper engine', () => {
     expect(revealCell(playing, Number.NaN, createRng(1))).toBe(playing);
   });
 
-  it('chords flood-fills while playing, guards invalid states, and reveals multiple unflagged mines on wrong chord', () => {
-    // Guard: 'ready' state
+  it('covers chordCell flood-fill counts, win path, over-flag/zero-hidden guards, and multi-mine loss', () => {
     const ready = createInitialState('easy');
     expect(chordCell(ready, 0)).toBe(ready);
 
-    // 4x4 with mine at (0,0)=0 and (3,3)=15. Reveal (0,1)=1 (adj=1) and (1,1)=5 (adj=1).
-    let state = buildCustomState(4, 4, [0, 15]);
-    state = revealCell(state, 1, createRng(1));
-    expect(state.cells[1]?.adjacentMines).toBe(1);
-    // Guard: unrevealed cell, mismatch flag count, invalid indices
-    expect(chordCell(state, 2)).toBe(state);
-    expect(chordCell(state, 1)).toBe(state);
-    expect(chordCell(state, -1)).toBe(state);
-    expect(chordCell(state, 16)).toBe(state);
-    expect(chordCell(state, 1.5)).toBe(state);
-
-    // Flag mine 0, chord cell 1 -> opens neighbor (0,2)=2 (0-adj) causing flood-fill while still 'playing' (Wait: (3,3)=15 keeps all safe cells revealed -> won!)
-    // Put a second pocket mine at (3,2)=14? Just put mines at (0,0)=0 and (2,3)=11 and reveal (0,1)=1 -> (3,3)=15 stays hidden behind wall!
+    // 4x4 with mines at [0, 11, 14]. Reveal (0,1)=1, flag 0, chord 1 -> overlapping seeds [2, 4, 5, 6]
     let floodBoard = buildCustomState(4, 4, [0, 11, 14]);
     floodBoard = revealCell(floodBoard, 1, createRng(1));
+    expect(chordCell(floodBoard, 2)).toBe(floodBoard); // unrevealed
+    expect(chordCell(floodBoard, 1)).toBe(floodBoard); // under-flagged (0 < 1)
+    expect(chordCell(floodBoard, -1)).toBe(floodBoard);
+    expect(chordCell(floodBoard, 16)).toBe(floodBoard);
+    expect(chordCell(floodBoard, 1.5)).toBe(floodBoard);
+
+    // Over-flagged chord (2 > 1) must be a no-op
+    const overFlagged = toggleFlag(toggleFlag(floodBoard, 0), 4);
+    expect(chordCell(overFlagged, 1)).toBe(overFlagged);
+
     floodBoard = toggleFlag(floodBoard, 0);
     const afterChordFlood = chordCell(freezeState(floodBoard), 1);
     expect(afterChordFlood.status).toBe('playing');
-    expect(afterChordFlood.cells[2]?.revealed).toBe(true);
-    expect(afterChordFlood.cells[15]?.revealed).toBe(false);
-    // Guard: chord on revealed 0-cell
+    expect(afterChordFlood.revealedCount).toBe(7);
+    expect(afterChordFlood.cells.filter((c) => c.revealed)).toHaveLength(7);
+    for (const idx of [1, 2, 3, 4, 5, 6, 7]) {
+      expect(afterChordFlood.cells[idx]?.revealed).toBe(true);
+    }
+    for (let idx = 8; idx < 16; idx += 1) {
+      expect(afterChordFlood.cells[idx]?.revealed).toBe(false);
+    }
+    // Chord on revealed 0-cell and on satisfied cell with zero hidden unflagged neighbors while 'playing'
     expect(chordCell(afterChordFlood, 2)).toBe(afterChordFlood);
+    expect(chordCell(afterChordFlood, 1)).toBe(afterChordFlood);
+
+    // chordCell win path with mixed pre-flagged mine (0) and unflagged mine (8)
+    let chordWin = buildCustomState(3, 3, [0, 8]);
+    chordWin = toggleFlag(chordWin, 0);
+    for (const idx of [1, 2, 3, 4, 5, 7]) {
+      chordWin = revealCell(chordWin, idx, createRng(1));
+    }
+    expect(chordWin.status).toBe('playing');
+    const won = chordCell(freezeState(chordWin), 3);
+    expect(won.status).toBe('won');
+    expect(won.flagCount).toBe(2);
+    expect(won.cells[0]?.flagged).toBe(true);
+    expect(won.cells[8]?.flagged).toBe(true);
+    // Post-win guards on all three actions
+    expect(revealCell(won, 0, createRng(1))).toBe(won);
+    expect(toggleFlag(won, 0)).toBe(won);
+    expect(chordCell(won, 1)).toBe(won);
 
     // Multi-mine wrong chord: 3x3 with mines at 0 and 2, reveal center 4 (adj=2), wrongly flag 1 and 3
     let multi = buildCustomState(3, 3, [0, 2]);
@@ -212,20 +246,33 @@ describe('minesweeper engine', () => {
     expect(lost.cells[0]?.revealed).toBe(true);
     expect(lost.cells[2]?.revealed).toBe(true);
     expect(lost.cells[5]?.revealed).toBe(false);
+  });
 
-    // Satisfied cell with zero hidden unflagged neighbors returns same state
-    let doneNeighbors = buildCustomState(2, 2, [0]);
-    doneNeighbors = toggleFlag(doneNeighbors, 0);
-    doneNeighbors = revealCell(doneNeighbors, 1, createRng(1));
-    doneNeighbors = revealCell(doneNeighbors, 2, createRng(1));
-    // Reveal 3 finishes game (won); verify chordCell returns same state on won board
-    const won = revealCell(doneNeighbors, 3, createRng(1));
-    expect(won.status).toBe('won');
-    expect(chordCell(won, 1)).toBe(won);
+  it('tracks ElapsedClock pauses, sub-1s wins without visibilitychange clobber, and clock skew', () => {
+    let clock = createClock();
+    clock = startClock(clock, 1_000);
+    expect(readClockSeconds(clock, 1_400)).toBe(0);
+    // Backward clock skew never produces negative elapsed time
+    expect(readClockSeconds(clock, 500)).toBe(0);
+    clock = pauseClock(clock, 2_600);
+    expect(clock.accumulatedMs).toBe(1_600);
+    expect(clock.elapsedSec).toBe(1);
+    // Backgrounded time (2_600 -> 12_600) is excluded
+    clock = startClock(clock, 12_600);
+    expect(readClockSeconds(clock, 13_100)).toBe(2);
+    clock = pauseClock(clock, 13_100);
+    expect(clock.elapsedSec).toBe(2);
+
+    // Sub-1s win locks accumulatedMs >= 1000 so subsequent pauseClock/read stays 1s
+    const fastStart = startClock(createClock(), 1_000);
+    const fastWin = finalizeWinClock(fastStart, 1_350);
+    expect(fastWin.elapsedSec).toBe(1);
+    expect(fastWin.accumulatedMs).toBe(1_000);
+    expect(pauseClock(fastWin, 5_000).elapsedSec).toBe(1);
+    expect(readClockSeconds(fastWin, 5_000)).toBe(1);
   });
 
   it('auto-flags only unflagged mines on win without double-counting pre-flagged mines', () => {
-    // 3x3 with mines at 0 and 8; pre-flag mine 0 before winning
     let state = buildCustomState(3, 3, [0, 8]);
     state = toggleFlag(state, 0);
     for (const idx of [1, 2, 3, 4, 5, 7]) {
@@ -269,7 +316,6 @@ describe('minesweeper engine', () => {
 
     const r1 = recordBestTime({}, 'easy', 50);
     expect(r1).toEqual({ times: { easy: 50 }, isNewBest: true });
-    // Tie returns same object and isNewBest: false
     const tie = recordBestTime(r1.times, 'easy', 50);
     expect(tie.isNewBest).toBe(false);
     expect(tie.times).toBe(r1.times);

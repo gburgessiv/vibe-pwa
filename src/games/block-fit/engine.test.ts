@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../../lib/rng.ts';
 import {
+  GRID_GAP_PX,
+  GRID_PAD_PX,
+  TOUCH_LIFT_PX,
   canPlace,
   cellIndex,
+  computeDragPlacement,
   createEmptyBoard,
   createInitialState,
   getClearPreview,
@@ -75,7 +79,7 @@ describe('block-fit engine', () => {
     }
   });
 
-  it('creates deterministic states, consumes tray slots partially, and refills identically', () => {
+  it('creates deterministic states, consumes tray slots partially, and refills playable trays', () => {
     const rngA = createRng(42);
     const rngB = createRng(42);
     const initA = createInitialState(rngA);
@@ -84,6 +88,10 @@ describe('block-fit engine', () => {
     expect(initA.board).toHaveLength(BOARD_SIZE * BOARD_SIZE);
     expect(initA.board.every((v) => v === 0)).toBe(true);
     expect(initA.tray).toHaveLength(TRAY_SIZE);
+    expect(initA.score).toBe(0);
+    expect(initA.streak).toBe(0);
+    expect(initA.gameOver).toBe(false);
+    expect(initA.lastCleared).toEqual({ rows: [], cols: [] });
     expect(initA.tray.map((s) => s?.id)).toEqual(initB.tray.map((s) => s?.id));
 
     const firstA = placePiece(initA, 0, 0, 0, rngA);
@@ -100,6 +108,7 @@ describe('block-fit engine', () => {
     const thirdA = placePiece(secondA, 2, 5, 0, rngA);
     expect(thirdA.tray.every((s) => s !== null)).toBe(true);
     expect(thirdA.tray).not.toBe(secondA.tray);
+    expect(thirdA.gameOver).toBe(false);
 
     let curB = initB;
     curB = placePiece(curB, 0, 0, 0, rngB);
@@ -140,10 +149,32 @@ describe('block-fit engine', () => {
     expect(canPlace(hollowBoard, l3br, 0, 0)).toBe(false);
   });
 
-  it('clears single row, single col, multi-line cross clears, and keeps survivors intact', () => {
+  it('clears single row, single col, far edges (9,9), and multi-line cross clears keeping survivors intact', () => {
     const dot = shapeById('dot');
     const sq2 = shapeById('sq2');
     const rng = createRng(1);
+
+    // Far-edge row 9 + col 9 simultaneous clear
+    const edgeBoard = createEmptyBoard();
+    for (let i = 0; i < BOARD_SIZE - 1; i += 1) {
+      edgeBoard[cellIndex(BOARD_SIZE - 1, i)] = 3;
+      edgeBoard[cellIndex(i, BOARD_SIZE - 1)] = 5;
+    }
+    edgeBoard[cellIndex(4, 4)] = 2;
+    const afterEdge = placePiece(
+      stateWith(edgeBoard, [dot, dot, dot]),
+      0,
+      BOARD_SIZE - 1,
+      BOARD_SIZE - 1,
+      rng,
+    );
+    expect(afterEdge.lastCleared).toEqual({
+      rows: [BOARD_SIZE - 1],
+      cols: [BOARD_SIZE - 1],
+    });
+    expect(afterEdge.board[cellIndex(BOARD_SIZE - 1, 0)]).toBe(0);
+    expect(afterEdge.board[cellIndex(0, BOARD_SIZE - 1)]).toBe(0);
+    expect(afterEdge.board[cellIndex(4, 4)]).toBe(2);
 
     // Single column clear with unrelated survivor cell
     const colBoard = createEmptyBoard();
@@ -200,11 +231,13 @@ describe('block-fit engine', () => {
     expect(afterMulti.board[cellIndex(0, 8)]).toBe(0);
     expect(afterMulti.board[cellIndex(5, 8)]).toBe(0);
     expect(afterMulti.board[cellIndex(6, 1)]).toBe(6);
+    // Multi-line clear increments streak by 1 (not by linesCleared)
+    expect(afterMulti.streak).toBe(1);
     // 4 placed + (3 * 10 + 2 * 10) = 54
     expect(afterMulti.score).toBe(54);
   });
 
-  it('tracks streak >= 3 with multi-cell shapes and resets cleanly on non-clear', () => {
+  it('tracks streak >= 3, combines multi-line and streak bonuses, and resets on non-clear', () => {
     const h2 = shapeById('h2');
     const dot = shapeById('dot');
     const rng = createRng(7);
@@ -229,7 +262,25 @@ describe('block-fit engine', () => {
     expect(s3.streak).toBe(3);
     expect(s3.score).toBe(51);
 
-    const s4 = placePiece(
+    // Combined multi-line clear (1 row + 1 col) while streak is already 2
+    const comboBoard = createEmptyBoard();
+    for (let i = 0; i < BOARD_SIZE - 1; i += 1) {
+      comboBoard[cellIndex(0, i)] = 3;
+      comboBoard[cellIndex(i + 1, 9)] = 4;
+    }
+    const combo = placePiece(
+      stateWith(comboBoard, [dot, dot, dot], { score: 100, streak: 2 }),
+      0,
+      0,
+      9,
+      rng,
+    );
+    expect(combo.lastCleared).toEqual({ rows: [0], cols: [9] });
+    expect(combo.streak).toBe(3);
+    // 100 + 1 cell + (2 * 10 + 10) lineBonus + (2 * 5) streakBonus = 141
+    expect(combo.score).toBe(141);
+
+    const reset = placePiece(
       stateWith([...s3.board], [dot, dot, dot], {
         score: s3.score,
         streak: s3.streak,
@@ -239,14 +290,14 @@ describe('block-fit engine', () => {
       5,
       rng,
     );
-    expect(s4.streak).toBe(0);
-    expect(s4.score).toBe(52);
-    expect(s4.lastCleared).toEqual({ rows: [], cols: [] });
-    expect(s4.board[cellIndex(5, 5)]).toBe(dot.color);
-    expect(s4.board[cellIndex(5, 4)]).toBe(0);
+    expect(reset.streak).toBe(0);
+    expect(reset.score).toBe(52);
+    expect(reset.lastCleared).toEqual({ rows: [], cols: [] });
+    expect(reset.board[cellIndex(5, 5)]).toBe(dot.color);
+    expect(reset.board[cellIndex(5, 4)]).toBe(0);
   });
 
-  it('handles game-over, line-clear rescue, post-clear game-over, and invalid moves', () => {
+  it('handles game-over, multi-slot hasAnyValidMove, post-clear game-over, and invalid moves', () => {
     const sq3 = shapeById('sq3');
     const dot = shapeById('dot');
     const rng = createRng(9);
@@ -274,6 +325,10 @@ describe('block-fit engine', () => {
     stuckBoard[cellIndex(1, 5)] = 4;
     stuckBoard[cellIndex(1, 8)] = 4;
     expect(hasAnyValidMove(stuckBoard, [sq3, null, null])).toBe(false);
+    // Skipping an unplaceable non-null earlier slot finds a valid later slot
+    expect(hasAnyValidMove(stuckBoard, [sq3, dot, null])).toBe(true);
+    expect(hasAnyValidMove(stuckBoard, [sq3, null, dot])).toBe(true);
+
     const stuckAfterClear = placePiece(
       stateWith(stuckBoard, [dot, sq3, null]),
       0,
@@ -302,8 +357,7 @@ describe('block-fit engine', () => {
     const v2 = shapeById('v2');
     const dot = shapeById('dot');
 
-    // Rows 0 and 1 are filled except col 9; row 2 is empty; rows 3+ have blockers preventing any 3x3.
-    // Clearing rows 0 & 1 opens the full 3x10 band at rows 0..2, rescuing sq3.
+    // Rows 0 and 1 are filled except col 9; row 2 is empty; rows 3+ prevent any 3x3.
     const rescueBoard = createEmptyBoard();
     for (let c = 0; c < BOARD_SIZE - 1; c += 1) {
       rescueBoard[cellIndex(0, c)] = 2;
@@ -314,19 +368,11 @@ describe('block-fit engine', () => {
         rescueBoard[cellIndex(r, c)] = 4;
       }
     }
-    // Block row 3's final gap so no 3x3 fits starting at rows 2..4 (and rows 4,7 check 3,6,9)
-    rescueBoard[cellIndex(4, 2)] = 4;
-    rescueBoard[cellIndex(4, 5)] = 4;
-    rescueBoard[cellIndex(4, 8)] = 4;
-    rescueBoard[cellIndex(5, 2)] = 4;
-    rescueBoard[cellIndex(5, 5)] = 4;
-    rescueBoard[cellIndex(5, 8)] = 4;
-    rescueBoard[cellIndex(7, 2)] = 4;
-    rescueBoard[cellIndex(7, 5)] = 4;
-    rescueBoard[cellIndex(7, 8)] = 4;
-    rescueBoard[cellIndex(8, 2)] = 4;
-    rescueBoard[cellIndex(8, 5)] = 4;
-    rescueBoard[cellIndex(8, 8)] = 4;
+    for (const r of [4, 5, 7, 8]) {
+      for (const c of [2, 5, 8]) {
+        rescueBoard[cellIndex(r, c)] = 4;
+      }
+    }
     expect(hasAnyValidMove(rescueBoard, [sq3, null, null])).toBe(false);
     const rescued = placePiece(
       stateWith(rescueBoard, [v2, sq3, null]),
@@ -338,7 +384,7 @@ describe('block-fit engine', () => {
     expect(rescued.lastCleared).toEqual({ rows: [0, 1], cols: [] });
     expect(rescued.gameOver).toBe(false);
 
-    // Post-refill game over: diagonal holes keep every row/col incomplete without allowing any >=2-cell shape
+    // Post-refill game over: isolated diagonal holes keep every row/col incomplete
     const tightBoard = createEmptyBoard().fill(2);
     for (let i = 0; i < BOARD_SIZE - 1; i += 1) {
       tightBoard[cellIndex(i, i)] = 0;
@@ -365,5 +411,97 @@ describe('block-fit engine', () => {
     );
     expect(afterRefill.tray.every((s) => s !== null)).toBe(true);
     expect(afterRefill.gameOver).toBe(true);
+  });
+
+  it('computes drag placement geometry, touch lift, edge snapping, and collapsed-grid guards', () => {
+    const empty = createEmptyBoard();
+    const dot = shapeById('dot');
+    const sq2 = shapeById('sq2');
+    // Exact 322x322 grid => usable 300 => cellW/cellH = 30, step = 32
+    const rect = { left: 100, top: 200, width: 322, height: 322 };
+
+    // Mouse centered on cell (0, 0)
+    const originX = rect.left + GRID_PAD_PX + 15;
+    const originY = rect.top + GRID_PAD_PX + 15;
+    const mouseOrigin = computeDragPlacement(
+      rect,
+      dot,
+      originX,
+      originY,
+      false,
+      empty,
+    );
+    expect(mouseOrigin.ghostCellPx).toBe(30);
+    expect(mouseOrigin.target).toEqual({ row: 0, col: 0 });
+
+    // Touch lifts ghost upward by TOUCH_LIFT_PX
+    const touchHit = computeDragPlacement(
+      rect,
+      dot,
+      originX,
+      originY + TOUCH_LIFT_PX,
+      true,
+      empty,
+    );
+    expect(touchHit.ghostTop).toBe(mouseOrigin.ghostTop);
+    expect(touchHit.target).toEqual({ row: 0, col: 0 });
+
+    // Even-sized shape (2x2) snapped at bottom-right edge (8, 8)
+    const step = 30 + GRID_GAP_PX;
+    const sq2Width = 2 * 30 + GRID_GAP_PX;
+    const bottomRight = computeDragPlacement(
+      rect,
+      sq2,
+      rect.left + GRID_PAD_PX + 8 * step + sq2Width / 2,
+      rect.top + GRID_PAD_PX + 8 * step + sq2Width / 2,
+      false,
+      empty,
+    );
+    expect(bottomRight.target).toEqual({ row: 8, col: 8 });
+
+    // Overlap and out-of-bounds return null target
+    const blocked = createEmptyBoard();
+    blocked[cellIndex(0, 0)] = 2;
+    expect(
+      computeDragPlacement(rect, dot, originX, originY, false, blocked).target,
+    ).toBeNull();
+    expect(
+      computeDragPlacement(rect, dot, rect.left - 80, originY, false, empty)
+        .target,
+    ).toBeNull();
+
+    // Fractional rect dimensions still snap cleanly
+    const fracRect = { left: 10.5, top: 20.5, width: 315.4, height: 315.4 };
+    const fracPlacement = computeDragPlacement(
+      fracRect,
+      dot,
+      fracRect.left + fracRect.width / 2,
+      fracRect.top + fracRect.height / 2,
+      false,
+      empty,
+    );
+    expect(fracPlacement.target).not.toBeNull();
+
+    // Collapsed 0x0 and 22x22 rects (usable === 0) must return target: null
+    expect(
+      computeDragPlacement(
+        { left: 0, top: 0, width: 0, height: 0 },
+        dot,
+        0,
+        0,
+        false,
+        empty,
+      ).target,
+    ).toBeNull();
+    expect(
+      computeDragPlacement(
+        { left: 0, top: 0, width: 22, height: 22 },
+        dot,
+        11,
+        11,
+        false,
+        empty,
+      ).target,
+    ).toBeNull();
   });
 });

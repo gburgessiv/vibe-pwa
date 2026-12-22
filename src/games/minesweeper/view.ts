@@ -4,11 +4,17 @@ import { createRng } from '../../lib/rng.ts';
 import type { GameContext, GameHandle } from '../types.ts';
 import {
   chordCell,
+  createClock,
   createInitialState,
+  finalizeWinClock,
   parseBestTimes,
+  pauseClock,
+  readClockSeconds,
   recordBestTime,
   revealCell,
+  startClock,
   toggleFlag,
+  type ElapsedClock,
 } from './engine.ts';
 import {
   DIFFICULTIES,
@@ -80,6 +86,7 @@ interface LongPressSession {
 }
 
 interface SuppressedGesture {
+  pointerId: number | null;
   index: number;
   until: number;
 }
@@ -99,9 +106,7 @@ export function mountMinesweeper(
   let mode: InputMode = 'dig';
   let state: MinesweeperState = createInitialState(difficulty);
   let focusedIndex = 0;
-  let elapsedSec = 0;
-  let accumulatedMs = 0;
-  let runningSinceMs: number | null = null;
+  let clock: ElapsedClock = createClock();
   let isNewBestTime = false;
   let timerId: number | null = null;
   let longPress: LongPressSession | null = null;
@@ -211,17 +216,8 @@ export function mountMinesweeper(
   root.append(statusAnnouncer, tabs, hud, banner, boardSlot, modeBar, hintText);
   container.replaceChildren(root);
 
-  const flushElapsedMs = (): number => {
-    if (runningSinceMs !== null) {
-      accumulatedMs += Math.max(0, Date.now() - runningSinceMs);
-      runningSinceMs = null;
-    }
-    elapsedSec = Math.floor(accumulatedMs / 1000);
-    return accumulatedMs;
-  };
-
   const stopTimer = (): void => {
-    flushElapsedMs();
+    clock = pauseClock(clock, Date.now());
     if (timerId !== null) {
       window.clearInterval(timerId);
       timerId = null;
@@ -230,18 +226,13 @@ export function mountMinesweeper(
 
   const syncTimer = (): void => {
     if (state.status === 'playing' && !document.hidden) {
-      if (runningSinceMs === null) {
-        runningSinceMs = Date.now();
-      }
+      clock = startClock(clock, Date.now());
       if (timerId === null) {
         timerId = window.setInterval(() => {
-          const total =
-            accumulatedMs +
-            (runningSinceMs !== null ? Date.now() - runningSinceMs : 0);
-          const nextSec = Math.floor(total / 1000);
-          if (nextSec !== elapsedSec) {
-            elapsedSec = nextSec;
-            timeValue.textContent = `${elapsedSec}s`;
+          const nextSec = readClockSeconds(clock, Date.now());
+          if (nextSec !== clock.elapsedSec) {
+            clock = { ...clock, elapsedSec: nextSec };
+            timeValue.textContent = `${nextSec}s`;
           }
         }, 250);
       }
@@ -259,7 +250,8 @@ export function mountMinesweeper(
   const isSuppressed = (index: number): boolean =>
     suppressedGesture !== null &&
     suppressedGesture.index === index &&
-    Date.now() <= suppressedGesture.until;
+    (suppressedGesture.pointerId !== null ||
+      Date.now() <= suppressedGesture.until);
 
   const setFocusedIndex = (nextIdx: number, moveFocus = false): void => {
     if (nextIdx === focusedIndex) {
@@ -377,7 +369,7 @@ export function mountMinesweeper(
     }
 
     minesValue.textContent = String(state.mineCount - state.flagCount);
-    timeValue.textContent = `${elapsedSec}s`;
+    timeValue.textContent = `${clock.elapsedSec}s`;
     const best = bestTimes[difficulty];
     bestValue.textContent = best !== undefined ? `${best}s` : '--';
 
@@ -387,7 +379,7 @@ export function mountMinesweeper(
     if (state.status === 'won') {
       banner.hidden = false;
       banner.className = 'ms-banner is-won';
-      bannerText.textContent = `Cleared in ${elapsedSec}s!`;
+      bannerText.textContent = `Cleared in ${clock.elapsedSec}s!`;
       bannerBadge.hidden = !isNewBestTime;
     } else if (state.status === 'lost') {
       banner.hidden = false;
@@ -407,9 +399,12 @@ export function mountMinesweeper(
   const handleTransition = (prevStatus: MinesweeperState['status']): void => {
     if (prevStatus === state.status) return;
     if (state.status === 'won') {
-      stopTimer();
-      const winTime = Math.max(1, elapsedSec);
-      elapsedSec = winTime;
+      if (timerId !== null) {
+        window.clearInterval(timerId);
+        timerId = null;
+      }
+      clock = finalizeWinClock(clock, Date.now());
+      const winTime = clock.elapsedSec;
       const bestResult = recordBestTime(bestTimes, difficulty, winTime);
       bestTimes = bestResult.times;
       isNewBestTime = bestResult.isNewBest;
@@ -463,9 +458,7 @@ export function mountMinesweeper(
     difficulty = nextDiff;
     state = createInitialState(difficulty);
     focusedIndex = 0;
-    elapsedSec = 0;
-    accumulatedMs = 0;
-    runningSinceMs = null;
+    clock = createClock();
     isNewBestTime = false;
     statusAnnouncer.textContent = '';
     buildGrid();
@@ -538,21 +531,26 @@ export function mountMinesweeper(
       if (state.status !== 'ready' && state.status !== 'playing') return;
       const idx = cellIndexFromEvent(e.target);
       if (idx === null) return;
+      if (suppressedGesture?.index === idx) {
+        suppressedGesture = null;
+      }
       const cell = state.cells[idx];
       if (!cell || cell.revealed) return;
 
       cancelLongPress();
+      const pointerId = e.pointerId;
       const timer = window.setTimeout(() => {
         longPress = null;
         suppressedGesture = {
+          pointerId,
           index: idx,
-          until: Date.now() + SUPPRESS_WINDOW_MS,
+          until: Number.POSITIVE_INFINITY,
         };
         setFocusedIndex(idx);
         actFlag(idx);
       }, LONG_PRESS_MS);
       longPress = {
-        pointerId: e.pointerId,
+        pointerId,
         index: idx,
         startX: e.clientX,
         startY: e.clientY,
@@ -579,10 +577,21 @@ export function mountMinesweeper(
     if (longPress && longPress.pointerId === e.pointerId) {
       cancelLongPress();
     }
+    if (suppressedGesture && suppressedGesture.pointerId === e.pointerId) {
+      suppressedGesture = {
+        pointerId: null,
+        index: suppressedGesture.index,
+        until: Date.now() + SUPPRESS_WINDOW_MS,
+      };
+    }
+  };
+  const cancelTouchState = (): void => {
+    cancelLongPress();
+    suppressedGesture = null;
   };
   window.addEventListener('pointerup', endPointer, opts);
   window.addEventListener('pointercancel', endPointer, opts);
-  window.addEventListener('blur', cancelLongPress, opts);
+  window.addEventListener('blur', cancelTouchState, opts);
   boardWell.addEventListener('scroll', cancelLongPress, {
     passive: true,
     signal: abortController.signal,

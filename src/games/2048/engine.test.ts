@@ -83,7 +83,7 @@ describe('2048 engine', () => {
     expect(a.won).toBe(false);
   });
 
-  it('enforces single-merge-per-turn in all four directions and preserves slide IDs', () => {
+  it('enforces single-merge-per-turn, fresh unique merged IDs, and non-zero score accumulation', () => {
     const rng = createRng(1);
     const nonNewRow = (state: Game2048State, row: number): number[] => {
       const out: number[] = [];
@@ -117,10 +117,13 @@ describe('2048 engine', () => {
     expect(slid.board.filter((t) => t?.isNew === true)).toHaveLength(1);
     assertBoardCoords(slid);
 
-    // [2,2,2,2] left -> [4,4,0,0] + spawn elsewhere
+    // [2,2,2,2] left -> [4,4,0,0] with freshly minted unique merged IDs
     const s1 = stateFromValues([
       2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     ]);
+    const preIds = new Set(
+      s1.board.filter((t): t is Tile => t !== null).map((t) => t.id),
+    );
     const snapshotValues = s1.board.map((t) => t?.value ?? 0);
     const left1 = move(s1, 'left', rng);
     expect(s1.board.map((t) => t?.value ?? 0)).toEqual(snapshotValues);
@@ -128,8 +131,28 @@ describe('2048 engine', () => {
     expect(nonNewRow(left1, 0)).toEqual([4, 4, 0, 0]);
     expect(left1.board[0]?.merged).toBe(true);
     expect(left1.board[1]?.merged).toBe(true);
+    const mergedIds = [left1.board[0]?.id ?? -1, left1.board[1]?.id ?? -1];
+    for (const id of mergedIds) {
+      expect(id).toBeGreaterThanOrEqual(s1.nextId);
+      expect(preIds.has(id)).toBe(false);
+    }
+    const postIds = left1.board
+      .filter((t): t is Tile => t !== null)
+      .map((t) => t.id);
+    expect(new Set(postIds).size).toBe(postIds.length);
+    expect(left1.nextId).toBe(s1.nextId + 3);
     expect(left1.score).toBe(8);
     expect(countTiles(left1)).toBe(3);
+
+    // Score accumulation from non-zero state.score with simultaneous merges on two rows
+    const multiRow = stateFromValues(
+      [8, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 16, 0, 0],
+      { score: 100 },
+    );
+    const multiMerged = move(multiRow, 'left', rng);
+    expect(nonNewRow(multiMerged, 0)).toEqual([16, 0, 0, 0]);
+    expect(nonNewRow(multiMerged, 3)).toEqual([32, 0, 0, 0]);
+    expect(multiMerged.score).toBe(148);
 
     // [4,2,2,0] left -> [4,4,0,0]
     const s2 = stateFromValues([
@@ -147,7 +170,7 @@ describe('2048 engine', () => {
     expect(nonNewRow(right, 0)).toEqual([0, 0, 4, 4]);
     expect(right.score).toBe(4);
 
-    // [2,0,2,2] right -> [0,0,2,4] (merge happens from right side first)
+    // [2,0,2,2] right -> [0,0,2,4]
     const s4 = stateFromValues([
       2, 0, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     ]);
@@ -155,7 +178,7 @@ describe('2048 engine', () => {
     expect(nonNewRow(right2, 0)).toEqual([0, 0, 2, 4]);
     expect(right2.score).toBe(4);
 
-    // Vertical double-merge & gap-merge on column 3 (other cols occupied with distinct non-merging values)
+    // Vertical double-merge & gap-merge on column 3
     const vert = stateFromValues([
       8, 16, 32, 2, 16, 32, 64, 2, 32, 64, 128, 2, 64, 128, 256, 2,
     ]);
@@ -185,7 +208,7 @@ describe('2048 engine', () => {
     expect(before.history).toHaveLength(0);
   });
 
-  it('detects horizontal and vertical matches, transitions into gameOver, and recovers via undo', () => {
+  it('detects horizontal-only and vertical-only matches on full boards, locks on gameOver, and recovers via undo', () => {
     const locked = stateFromValues([
       2, 4, 8, 16, 32, 64, 128, 256, 2, 4, 8, 16, 32, 64, 128, 256,
     ]);
@@ -193,19 +216,24 @@ describe('2048 engine', () => {
     expect(locked.gameOver).toBe(true);
     expect(move(locked, 'left', createRng(1))).toBe(locked);
 
-    // Full board whose only match is vertical on col 3
-    const vertMatch = stateFromValues([
-      2, 4, 8, 16, 32, 64, 128, 16, 2, 4, 8, 32, 32, 64, 128, 256,
+    // Full board whose only match is horizontal at bottom-right (3,2)-(3,3)
+    const horizOnly = stateFromValues([
+      2, 4, 8, 16, 32, 64, 128, 256, 2, 4, 8, 16, 32, 64, 256, 256,
     ]);
-    expect(canMove(vertMatch.board)).toBe(true);
+    expect(canMove(horizOnly.board)).toBe(true);
 
-    // Board where moving 'up' merges (0,3)+(1,3)=32 and spawning at (3,3) locks the board
+    // Full board whose only match is vertical at bottom-right (2,3)-(3,3)
+    const vertOnly = stateFromValues([
+      2, 4, 8, 16, 32, 64, 128, 256, 2, 4, 8, 512, 32, 64, 128, 512,
+    ]);
+    expect(canMove(vertOnly.board)).toBe(true);
+
+    // Move transitioning into gameOver and recovering via undo
     let lockRng = createRng(1);
     for (let seed = 1; seed < 50; seed += 1) {
       const probe = createRng(seed);
-      probe.nextInt(1); // 1 empty cell
-      const spawnedVal = probe.nextInt(10) === 0 ? 4 : 2;
-      if (spawnedVal === 2) {
+      probe.nextInt(1);
+      if ((probe.nextInt(10) === 0 ? 4 : 2) === 2) {
         lockRng = createRng(seed);
         break;
       }
@@ -225,7 +253,7 @@ describe('2048 engine', () => {
     expect(move(recovered, 'up', lockRng).score).toBe(32);
   });
 
-  it('handles reaching 2048, continueAfterWin guards, undo across win, and reaching 4096', () => {
+  it('handles reaching 2048, simultaneous won && gameOver, continueAfterWin, undo, and 4096', () => {
     const rng = createRng(5);
     const init = createInitialState(createRng(1));
     expect(continueAfterWin(init)).toBe(init);
@@ -262,6 +290,31 @@ describe('2048 engine', () => {
     const maxIdAfterUndo = move(undoneAfterAck, 'left', rng);
     const spawnedId = maxIdAfterUndo.board.find((t) => t?.isNew)?.id ?? 0;
     expect(spawnedId).toBeGreaterThanOrEqual(continued.nextId);
+
+    // Simultaneous won && gameOver: 1024+1024 -> 2048 with spawn locking the board
+    let spawnTwoRng = createRng(1);
+    for (let seed = 1; seed < 50; seed += 1) {
+      const probe = createRng(seed);
+      probe.nextInt(1);
+      if ((probe.nextInt(10) === 0 ? 4 : 2) === 2) {
+        spawnTwoRng = createRng(seed);
+        break;
+      }
+    }
+    const winAndLock = stateFromValues([
+      4, 8, 16, 1024, 32, 64, 128, 1024, 2, 4, 8, 16, 32, 64, 128, 256,
+    ]);
+    const wonLocked = move(winAndLock, 'up', spawnTwoRng);
+    expect(wonLocked.won).toBe(true);
+    expect(wonLocked.wonAcknowledged).toBe(false);
+    expect(wonLocked.gameOver).toBe(true);
+    const ackLocked = continueAfterWin(wonLocked);
+    expect(ackLocked.wonAcknowledged).toBe(true);
+    expect(ackLocked.gameOver).toBe(true);
+    const undoLocked = undo(ackLocked);
+    expect(undoLocked.gameOver).toBe(false);
+    expect(undoLocked.won).toBe(false);
+    expect(undoLocked.wonAcknowledged).toBe(true);
 
     const near4096 = stateFromValues(
       [2048, 2048, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -304,7 +357,7 @@ describe('2048 engine', () => {
     expect(undo(cur)).toBe(cur);
   });
 
-  it('round-trips valid states (including locked gameOver) and rejects corrupt payloads', () => {
+  it('round-trips valid states (boundaries, won/unack, locked) and rejects corrupt payloads', () => {
     const original = stateFromValues(
       [2048, 4, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       { score: 12340, wonAcknowledged: true },
@@ -321,6 +374,35 @@ describe('2048 engine', () => {
     if (restored) {
       assertBoardCoords(restored);
     }
+
+    // Non-winning restore sets won: false; unacknowledged 2048 keeps won: true, wonAcknowledged: false
+    const nonWin = deserializeState(
+      serializeState(
+        stateFromValues([2, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+      ),
+    );
+    expect(nonWin?.won).toBe(false);
+    const unackWin = deserializeState(
+      serializeState(
+        stateFromValues([2048, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], {
+          wonAcknowledged: false,
+        }),
+      ),
+    );
+    expect(unackWin?.won).toBe(true);
+    expect(unackWin?.wonAcknowledged).toBe(false);
+
+    // Exact upper boundaries accepted
+    const maxValid = deserializeState(
+      JSON.stringify({
+        version: 1,
+        cells: [2 ** 17, 2, ...new Array<number>(14).fill(0)],
+        score: 1_000_000_000,
+        wonAcknowledged: true,
+      }),
+    );
+    expect(maxValid?.score).toBe(1_000_000_000);
+    expect(maxValid?.board[0]?.value).toBe(2 ** 17);
 
     const locked = stateFromValues(
       [2, 4, 8, 16, 32, 64, 128, 256, 2, 4, 8, 16, 32, 64, 128, 256],
@@ -380,6 +462,25 @@ describe('2048 engine', () => {
         score: 0,
         wonAcknowledged: false,
       }),
+      // Non-power-of-two integers inside [2, 2^17]
+      JSON.stringify({
+        version: 1,
+        cells: [3, 2, ...new Array<number>(14).fill(0)],
+        score: 0,
+        wonAcknowledged: false,
+      }),
+      JSON.stringify({
+        version: 1,
+        cells: [6, 2, ...new Array<number>(14).fill(0)],
+        score: 0,
+        wonAcknowledged: false,
+      }),
+      JSON.stringify({
+        version: 1,
+        cells: [2049, 2, ...new Array<number>(14).fill(0)],
+        score: 0,
+        wonAcknowledged: false,
+      }),
       JSON.stringify({
         version: 1,
         cells: [-2, 2, ...new Array<number>(14).fill(0)],
@@ -400,7 +501,7 @@ describe('2048 engine', () => {
       }),
       JSON.stringify({
         version: 1,
-        cells: [2 ** 20, 2, ...new Array<number>(14).fill(0)],
+        cells: [2 ** 18, 2, ...new Array<number>(14).fill(0)],
         score: 0,
         wonAcknowledged: false,
       }),
@@ -414,6 +515,12 @@ describe('2048 engine', () => {
         version: 1,
         cells: baseCells,
         score: 1.5,
+        wonAcknowledged: false,
+      }),
+      JSON.stringify({
+        version: 1,
+        cells: baseCells,
+        score: 1_000_000_001,
         wonAcknowledged: false,
       }),
       JSON.stringify({

@@ -8,6 +8,57 @@ import {
   type MinesweeperState,
 } from './types.ts';
 
+export interface ElapsedClock {
+  readonly accumulatedMs: number;
+  readonly runningSinceMs: number | null;
+  readonly elapsedSec: number;
+}
+
+export function createClock(): ElapsedClock {
+  return { accumulatedMs: 0, runningSinceMs: null, elapsedSec: 0 };
+}
+
+export function startClock(clock: ElapsedClock, nowMs: number): ElapsedClock {
+  if (clock.runningSinceMs !== null) {
+    return clock;
+  }
+  return { ...clock, runningSinceMs: nowMs };
+}
+
+export function pauseClock(clock: ElapsedClock, nowMs: number): ElapsedClock {
+  if (clock.runningSinceMs === null) {
+    return clock;
+  }
+  const accumulatedMs =
+    clock.accumulatedMs + Math.max(0, nowMs - clock.runningSinceMs);
+  return {
+    accumulatedMs,
+    runningSinceMs: null,
+    elapsedSec: Math.floor(accumulatedMs / 1000),
+  };
+}
+
+export function readClockSeconds(clock: ElapsedClock, nowMs: number): number {
+  const runningMs =
+    clock.runningSinceMs !== null
+      ? Math.max(0, nowMs - clock.runningSinceMs)
+      : 0;
+  return Math.floor((clock.accumulatedMs + runningMs) / 1000);
+}
+
+export function finalizeWinClock(
+  clock: ElapsedClock,
+  nowMs: number,
+): ElapsedClock {
+  const paused = pauseClock(clock, nowMs);
+  const winSec = Math.max(1, paused.elapsedSec);
+  return {
+    accumulatedMs: Math.max(paused.accumulatedMs, winSec * 1000),
+    runningSinceMs: null,
+    elapsedSec: winSec,
+  };
+}
+
 function isValidIndex(state: MinesweeperState, index: number): boolean {
   return Number.isInteger(index) && index >= 0 && index < state.cells.length;
 }
