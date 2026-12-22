@@ -1,0 +1,22 @@
+import js from '@eslint/js';
+import globals from 'globals';
+import tseslint from 'typescript-eslint';
+
+export default [
+  { ignores: ['dist/**', 'coverage/**'] },
+  js.configs.recommended,
+  ...tseslint.configs.recommended,
+  {
+    files: ['src/**/*.ts'],
+    ignores: ['src/**/*.{test,spec}.ts'],
+    languageOptions: {
+      globals: globals.browser,
+    },
+  },
+  {
+    files: ['src/**/*.{test,spec}.ts', '*.config.{js,ts}'],
+    languageOptions: {
+      globals: globals.node,
+    },
+  },
+];
