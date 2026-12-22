@@ -1,3 +1,4 @@
+import { game2048 } from './2048/index.ts';
 import { blockFitGame } from './block-fit/index.ts';
 import { brickShuffleGame } from './brick-shuffle/index.ts';
 import { snakeGame } from './snake';
@@ -7,6 +8,7 @@ export const GAMES: readonly GameModule[] = [
   snakeGame,
   brickShuffleGame,
   blockFitGame,
+  game2048,
 ];
 
 export function getGameById(id: string): GameModule | undefined {
