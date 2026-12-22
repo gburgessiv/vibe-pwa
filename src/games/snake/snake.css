@@ -1,0 +1,268 @@
+.snake-root {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* Compact HUD */
+.snake-hud {
+  width: 100%;
+  max-width: 500px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-shrink: 0;
+}
+
+.snake-stats {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.snake-stat {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-1) var(--space-3);
+  min-width: 72px;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.snake-stat-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-text-dim);
+  line-height: 1.2;
+}
+
+.snake-stat-value {
+  font-family: var(--font-mono);
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  color: var(--color-text);
+}
+
+.snake-stat-value.is-best {
+  color: var(--color-accent-bright);
+}
+
+/* Square responsive board area */
+.snake-board-slot {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  container-type: size;
+}
+
+.snake-board-frame {
+  position: relative;
+  width: min(100cqw, 100cqh, 500px);
+  height: min(100cqw, 100cqh, 500px);
+  background-color: var(--color-well);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  box-shadow: var(--shadow-card);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.snake-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* State overlay inside board */
+.snake-overlay {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  text-align: center;
+  background-color: rgba(16, 21, 18, 0.72);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.snake-overlay[hidden] {
+  display: none;
+}
+
+.snake-overlay-title {
+  margin: 0;
+  font-size: clamp(1.25rem, 5vw, 1.85rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--color-text);
+}
+
+.snake-overlay-score {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
+.snake-overlay-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  background-color: rgba(94, 196, 118, 0.16);
+  color: var(--color-accent-bright);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.snake-overlay-badge[hidden] {
+  display: none;
+}
+
+.snake-overlay-hint {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--color-text-muted);
+}
+
+.snake-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 148px;
+  min-height: 46px;
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-size: 1rem;
+  font-weight: 800;
+  transition:
+    background-color 140ms var(--ease-snappy),
+    transform 100ms var(--ease-snappy);
+}
+
+.snake-action-btn:hover {
+  background-color: var(--color-accent-bright);
+}
+
+.snake-action-btn:active {
+  transform: translateY(1px);
+}
+
+/* Tactile mobile D-pad */
+.snake-dpad {
+  --dpad-col: 60px;
+  --dpad-row: 54px;
+  --dpad-gap: var(--space-2);
+
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(3, var(--dpad-col));
+  grid-template-rows: repeat(2, var(--dpad-row));
+  gap: var(--dpad-gap);
+  padding-top: var(--space-1);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.snake-dpad-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-text);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
+  touch-action: none;
+  transition:
+    background-color 80ms ease,
+    transform 80ms ease,
+    box-shadow 80ms ease;
+}
+
+.snake-dpad-btn svg {
+  width: 24px;
+  height: 24px;
+  pointer-events: none;
+}
+
+.snake-dpad-btn:hover {
+  background-color: var(--color-surface-hover);
+}
+
+.snake-dpad-btn:active,
+.snake-dpad-btn.is-pressed {
+  background-color: var(--color-surface-active);
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+}
+
+.snake-dpad-up {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.snake-dpad-left {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.snake-dpad-down {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.snake-dpad-right {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+/* Compact desktop D-pad sizing so board dominates while buttons remain clickable */
+@media (hover: hover) and (pointer: fine) and (min-height: 700px) {
+  .snake-dpad {
+    --dpad-col: 52px;
+    --dpad-row: 46px;
+    --dpad-gap: 6px;
+  }
+}
+
+/* Tighten vertical rhythm on very short screens (e.g. 375x667 or landscape) */
+@media (max-height: 690px) {
+  .snake-dpad {
+    --dpad-col: 54px;
+    --dpad-row: 46px;
+    --dpad-gap: 6px;
+  }
+
+  .snake-overlay {
+    gap: var(--space-2);
+    padding: var(--space-3);
+  }
+}
