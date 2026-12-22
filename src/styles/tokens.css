@@ -1,0 +1,58 @@
+:root {
+  /* Warm tactile pocket-arcade palette */
+  --color-bg: #131715;
+  --color-surface: #1b221e;
+  --color-surface-hover: #232c27;
+  --color-surface-active: #28332d;
+  --color-well: #101512;
+
+  --color-border: rgba(243, 239, 230, 0.1);
+  --color-border-strong: rgba(243, 239, 230, 0.18);
+
+  --color-text: #f3efe6;
+  --color-text-muted: #9ea8a0;
+  --color-text-dim: #8d9990;
+
+  --color-accent: #5ec476;
+  --color-accent-bright: #6fd687;
+  --color-accent-deep: #3e9a57;
+  --color-accent-ink: #0f1611;
+  --color-coral: #e86f52;
+
+  /* Typography */
+  --font-sans: ui-rounded, 'SF Pro Rounded', 'Inter', system-ui, -apple-system,
+    'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, Monaco,
+    Consolas, monospace;
+
+  /* Spacing scale */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  /* Radii */
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+
+  /* Elevation */
+  --shadow-card: 0 10px 28px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(243, 239, 230, 0.05);
+  --shadow-press: 0 2px 6px rgba(0, 0, 0, 0.38);
+
+  /* Layout & safe areas */
+  --shell-max-width: 720px;
+  --touch-target: 44px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+
+  /* Motion */
+  --ease-snappy: cubic-bezier(0.22, 1, 0.36, 1);
+}
