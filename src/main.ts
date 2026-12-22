@@ -94,6 +94,10 @@ function renderGameShell(gameId: string): void {
         isNewBest,
       };
     },
+    getData: (key) => store.getGameData(game.id, key),
+    setData: (key, value) => {
+      store.setGameData(game.id, key, value);
+    },
     audio,
     exitToHub: () => {
       navigate({ kind: 'hub' });
