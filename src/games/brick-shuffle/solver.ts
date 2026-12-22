@@ -25,7 +25,7 @@ const DEFAULT_MAX_STATES = 200_000;
 const CELL_COUNT = BOARD_SIZE * BOARD_SIZE;
 
 // Up to 17 pieces fit in a safe JS integer (17 * 3 bits = 51 bits <= 53).
-const MAX_PACKED_PIECES = 17;
+export const MAX_PACKED_PIECES = 17;
 
 export interface PieceMeta {
   readonly isHoriz: boolean;
@@ -34,7 +34,7 @@ export interface PieceMeta {
   readonly maxPos: number;
 }
 
-function cellIndex(piece: PieceMeta, coord: number): number {
+export function cellIndex(piece: PieceMeta, coord: number): number {
   return piece.isHoriz
     ? piece.fixed * BOARD_SIZE + coord
     : coord * BOARD_SIZE + piece.fixed;
