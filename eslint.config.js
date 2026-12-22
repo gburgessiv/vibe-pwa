@@ -40,7 +40,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/**/*.{test,spec}.ts', '*.config.{js,ts}'],
+    files: ['src/**/*.{test,spec}.ts', 'scripts/**/*.ts', '*.config.{js,ts}'],
     languageOptions: {
       globals: globals.node,
     },

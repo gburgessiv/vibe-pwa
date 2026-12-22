@@ -168,4 +168,44 @@ describe('createStore', () => {
       }
     }
   });
+
+  it('persists isolated game data, preserves empty strings, and falls back to session memory', () => {
+    const raw = createMemoryStorage();
+    const store = createStore(raw);
+
+    expect(store.getGameData('brick-shuffle', 'progress')).toBeNull();
+    store.setGameData('brick-shuffle', 'progress', '{"a":3}');
+    store.setGameData('brick-shuffle', 'progress', '{"a":2}');
+    store.setGameData('brick-shuffle', 'cursor', '');
+    store.setGameData('snake', 'progress', 'other');
+
+    // Verify reads across a fresh store instance backed by the same storage.
+    const reloaded = createStore(raw);
+    expect(reloaded.getGameData('brick-shuffle', 'progress')).toBe('{"a":2}');
+    expect(reloaded.getGameData('brick-shuffle', 'cursor')).toBe('');
+    expect(reloaded.getGameData('snake', 'progress')).toBe('other');
+    expect(raw.getItem('vibe-arcade:data:brick-shuffle:progress')).toBe(
+      '{"a":2}',
+    );
+
+    const writeFailing = createStore({
+      getItem: (key) => (key.endsWith(':progress') ? 'v1' : null),
+      setItem: () => {
+        throw new Error('quota exceeded');
+      },
+    });
+    expect(writeFailing.getGameData('brick-shuffle', 'progress')).toBe('v1');
+    writeFailing.setGameData('brick-shuffle', 'progress', 'v2');
+    expect(writeFailing.getGameData('brick-shuffle', 'progress')).toBe('v2');
+
+    const throwing = createStore(createThrowingStorage());
+    expect(throwing.getGameData('brick-shuffle', 'progress')).toBeNull();
+    throwing.setGameData('brick-shuffle', 'progress', '{"b":5}');
+    expect(throwing.getGameData('brick-shuffle', 'progress')).toBe('{"b":5}');
+
+    const missing = createStore(undefined);
+    expect(missing.getGameData('brick-shuffle', 'progress')).toBeNull();
+    missing.setGameData('brick-shuffle', 'progress', '');
+    expect(missing.getGameData('brick-shuffle', 'progress')).toBe('');
+  });
 });

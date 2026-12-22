@@ -89,7 +89,7 @@ function createGameCard(
 
   const best = el('span', 'game-best');
   const bestValue = el('span', 'game-best-value', String(bestScore));
-  best.append('Best ', bestValue);
+  best.append(`${game.scoreLabel ?? 'Best'} `, bestValue);
   heading.append(gameTitle, best);
 
   const tagline = el('p', 'game-card-tagline', game.tagline);

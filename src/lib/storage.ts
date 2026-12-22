@@ -6,11 +6,14 @@ export interface KeyValueStorage {
 export interface AppStore {
   getHighScore(gameId: string): number;
   setHighScore(gameId: string, score: number): boolean;
+  getGameData(gameId: string, key: string): string | null;
+  setGameData(gameId: string, key: string, value: string): void;
   isSoundEnabled(): boolean;
   setSoundEnabled(enabled: boolean): void;
 }
 
 const HIGH_SCORE_PREFIX = 'vibe-arcade:high-score:';
+const GAME_DATA_PREFIX = 'vibe-arcade:data:';
 const SOUND_KEY = 'vibe-arcade:sound-enabled';
 
 function resolveDefaultStorage(): KeyValueStorage | undefined {
@@ -34,13 +37,16 @@ function parseNonNegativeInt(raw: string | null): number {
 export function createStore(
   storage: KeyValueStorage | undefined = resolveDefaultStorage(),
 ): AppStore {
-  // Keep in-memory overrides so muting and high scores still work within a
-  // session when storage is unavailable, blocked, or over quota.
+  // Keep in-memory overrides so muting, high scores, and game data still work
+  // within a session when storage is unavailable, blocked, or over quota.
   const sessionHighScores = new Map<string, number>();
+  const sessionGameData = new Map<string, string>();
   let sessionSoundEnabled: boolean | undefined;
 
   const highScoreKey = (gameId: string): string =>
     `${HIGH_SCORE_PREFIX}${gameId}`;
+  const gameDataKey = (gameId: string, key: string): string =>
+    `${GAME_DATA_PREFIX}${gameId}:${key}`;
 
   const safeGet = (key: string): string | null => {
     if (!storage) {
@@ -83,6 +89,17 @@ export function createStore(
     return true;
   };
 
+  const getGameData = (gameId: string, key: string): string | null => {
+    const fullKey = gameDataKey(gameId, key);
+    return sessionGameData.get(fullKey) ?? safeGet(fullKey);
+  };
+
+  const setGameData = (gameId: string, key: string, value: string): void => {
+    const fullKey = gameDataKey(gameId, key);
+    sessionGameData.set(fullKey, value);
+    safeSet(fullKey, value);
+  };
+
   const isSoundEnabled = (): boolean => {
     if (sessionSoundEnabled !== undefined) {
       return sessionSoundEnabled;
@@ -99,6 +116,8 @@ export function createStore(
   return {
     getHighScore,
     setHighScore,
+    getGameData,
+    setGameData,
     isSoundEnabled,
     setSoundEnabled,
   };

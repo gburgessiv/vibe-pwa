@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { GAMES, getGameById } from './registry';
-import { snakeGame } from './snake';
 
 describe('game registry', () => {
   it('registers unique, well-formed game modules', () => {
@@ -12,6 +11,9 @@ describe('game registry', () => {
       expect(game.id.trim().length).toBeGreaterThan(0);
       expect(game.title.trim().length).toBeGreaterThan(0);
       expect(game.tagline.trim().length).toBeGreaterThan(0);
+      if (game.scoreLabel !== undefined) {
+        expect(game.scoreLabel.trim().length).toBeGreaterThan(0);
+      }
       expect(game.accentColor.trim().length).toBeGreaterThan(0);
       expect(game.controlsSummary.mobile.trim().length).toBeGreaterThan(0);
       expect(game.controlsSummary.desktop.trim().length).toBeGreaterThan(0);
@@ -20,8 +22,10 @@ describe('game registry', () => {
     }
   });
 
-  it('finds registered games and returns undefined for unknown or prototype keys', () => {
-    expect(getGameById('snake')).toBe(snakeGame);
+  it('finds every registered game and returns undefined for unknown or prototype keys', () => {
+    for (const game of GAMES) {
+      expect(getGameById(game.id)).toBe(game);
+    }
     for (const missing of ['', 'unknown', 'SNAKE', 'toString', 'constructor']) {
       expect(getGameById(missing)).toBeUndefined();
     }
