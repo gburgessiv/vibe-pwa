@@ -123,6 +123,14 @@ describe('createAudioFeedback', () => {
       audio.playWin();
       audio.vibrate(20);
     }).not.toThrow();
+
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: undefined,
+    });
+    expect(() => {
+      audio.vibrate(20);
+    }).not.toThrow();
   });
 
   it('respects dynamic isEnabled gating and skips lazy initialization when muted', () => {
@@ -170,7 +178,9 @@ describe('createAudioFeedback', () => {
       resumeReturn: () => Promise.reject(new Error('autoplay blocked')),
     });
     const audioA = createAudioFeedback(() => true);
-    expect(() => audioA.playEat()).not.toThrow();
+    expect(() => {
+      audioA.playEat();
+    }).not.toThrow();
     expect(suspended[0]?.resumeCalls).toBe(1);
     expect(suspended[0]?.oscillatorCount).toBe(0);
 
@@ -179,7 +189,9 @@ describe('createAudioFeedback', () => {
       resumeReturn: () => undefined,
     });
     const audioB = createAudioFeedback(() => true);
-    expect(() => audioB.playEat()).not.toThrow();
+    expect(() => {
+      audioB.playEat();
+    }).not.toThrow();
     expect(interrupted[0]?.resumeCalls).toBe(1);
     expect(interrupted[0]?.oscillatorCount).toBe(0);
   });
@@ -192,10 +204,14 @@ describe('createAudioFeedback', () => {
     expect(closed).toHaveLength(2);
 
     installFakeAudio({ throwOnConstruct: true });
-    expect(() => createAudioFeedback(() => true).playEat()).not.toThrow();
+    expect(() => {
+      createAudioFeedback(() => true).playEat();
+    }).not.toThrow();
 
     installFakeAudio({ throwOnCreateOscillator: true });
-    expect(() => createAudioFeedback(() => true).playEat()).not.toThrow();
+    expect(() => {
+      createAudioFeedback(() => true).playEat();
+    }).not.toThrow();
 
     Object.defineProperty(globalThis, 'navigator', {
       configurable: true,
@@ -205,6 +221,8 @@ describe('createAudioFeedback', () => {
         },
       },
     });
-    expect(() => createAudioFeedback(() => true).vibrate(10)).not.toThrow();
+    expect(() => {
+      createAudioFeedback(() => true).vibrate(10);
+    }).not.toThrow();
   });
 });

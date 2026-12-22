@@ -1,4 +1,5 @@
-export type Route = { readonly kind: 'hub' } | { readonly kind: 'game'; readonly gameId: string };
+export type Route =
+  { readonly kind: 'hub' } | { readonly kind: 'game'; readonly gameId: string };
 
 const PLAY_PREFIX = '#/play/';
 

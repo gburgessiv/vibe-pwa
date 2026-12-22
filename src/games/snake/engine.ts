@@ -277,9 +277,7 @@ export function stepSnake(
   // Tail vacates on normal movement, so stepping into the tail cell is safe unless growing.
   const body = willEat ? state.snake : state.snake.slice(0, -1);
   if (
-    body.some(
-      (segment) => segment.x === nextHead.x && segment.y === nextHead.y,
-    )
+    body.some((segment) => segment.x === nextHead.x && segment.y === nextHead.y)
   ) {
     return {
       state: {

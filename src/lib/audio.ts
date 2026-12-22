@@ -89,7 +89,9 @@ export function createAudioFeedback(isEnabled: () => boolean): AudioFeedback {
       return;
     }
     try {
-      globalThis.navigator?.vibrate?.(pattern);
+      (globalThis.navigator as Partial<Navigator> | undefined)?.vibrate?.(
+        pattern,
+      );
     } catch {
       // Ignore unsupported or blocked vibration calls.
     }

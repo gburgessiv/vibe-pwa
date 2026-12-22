@@ -1,11 +1,7 @@
 import './styles/tokens.css';
 import './styles/main.css';
 
-import {
-  createBackIcon,
-  createSoundToggleButton,
-  renderHub,
-} from './app/hub';
+import { createBackIcon, createSoundToggleButton, renderHub } from './app/hub';
 import { formatRoute, parseHash, type Route } from './app/router';
 import { GAMES, getGameById } from './games/registry';
 import type { GameHandle } from './games/types';
@@ -42,7 +38,9 @@ function showHub(): void {
   renderHub(root, {
     games: GAMES,
     store,
-    onSelectGame: (id) => navigate({ kind: 'game', gameId: id }),
+    onSelectGame: (id) => {
+      navigate({ kind: 'game', gameId: id });
+    },
   });
 }
 
@@ -71,7 +69,9 @@ function renderGameShell(gameId: string): void {
   const backLabel = document.createElement('span');
   backLabel.textContent = 'Games';
   backBtn.append(createBackIcon(), backLabel);
-  backBtn.addEventListener('click', () => navigate({ kind: 'hub' }));
+  backBtn.addEventListener('click', () => {
+    navigate({ kind: 'hub' });
+  });
 
   const title = document.createElement('h1');
   title.className = 'game-topbar-title';
@@ -95,7 +95,9 @@ function renderGameShell(gameId: string): void {
       };
     },
     audio,
-    exitToHub: () => navigate({ kind: 'hub' }),
+    exitToHub: () => {
+      navigate({ kind: 'hub' });
+    },
   });
 }
 

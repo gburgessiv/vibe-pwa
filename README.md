@@ -11,14 +11,19 @@ A lightweight, offline-first TypeScript Progressive Web App (PWA) hosting simple
 
 ## Scripts
 
-| Command | Description |
-| --- | --- |
-| `npm run dev` | Start the Vite development server |
-| `npm run build` | Typecheck and build the production bundle into `dist/` |
-| `npm run preview` | Serve the production build locally |
-| `npm run typecheck` | Run `tsc --noEmit` with strict settings |
-| `npm run lint` | Run ESLint across the repository |
-| `npm run test` | Run unit tests once with Vitest (Node environment) |
+| Command                | Description                                                   |
+| ---------------------- | ------------------------------------------------------------- |
+| `npm run dev`          | Start the Vite development server                             |
+| `npm run build`        | Typecheck and build the production bundle into `dist/`        |
+| `npm run preview`      | Serve the production build locally                            |
+| `npm run typecheck`    | Run `tsc --noEmit` with strict settings                       |
+| `npm run lint`         | Run ESLint (`strictTypeChecked` for TypeScript files)         |
+| `npm run format`       | Format files with Prettier                                    |
+| `npm run format:check` | Check formatting with Prettier                                |
+| `npm run test`         | Run unit tests once with Vitest (Node environment)            |
+| `npm run check`        | Run `format:check`, `lint`, `test`, and `build` (incl. `tsc`) |
+
+GitHub Actions (`.github/workflows/ci.yml`) runs `npm run check` on pushes and pull requests targeting `main`.
 
 ## Adding a New Game
 

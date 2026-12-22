@@ -22,13 +22,7 @@ describe('game registry', () => {
 
   it('finds registered games and returns undefined for unknown or prototype keys', () => {
     expect(getGameById('snake')).toBe(snakeGame);
-    for (const missing of [
-      '',
-      'unknown',
-      'SNAKE',
-      'toString',
-      'constructor',
-    ]) {
+    for (const missing of ['', 'unknown', 'SNAKE', 'toString', 'constructor']) {
       expect(getGameById(missing)).toBeUndefined();
     }
   });
