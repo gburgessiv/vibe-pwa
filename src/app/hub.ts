@@ -105,7 +105,9 @@ function createGameCard(
   playBtn.type = 'button';
   playBtn.id = `play-game-${toSafeId(game.id)}`;
   playBtn.setAttribute('aria-label', `Play ${game.title}`);
-  playBtn.addEventListener('click', () => onSelectGame(game.id));
+  playBtn.addEventListener('click', () => {
+    onSelectGame(game.id);
+  });
 
   footer.append(hint, playBtn);
   body.append(heading, tagline, footer);
@@ -116,7 +118,7 @@ function createGameCard(
 export interface HubOptions {
   games: readonly GameModule[];
   store: AppStore;
-  onSelectGame(gameId: string): void;
+  onSelectGame: (gameId: string) => void;
 }
 
 export function renderHub(container: HTMLElement, options: HubOptions): void {
