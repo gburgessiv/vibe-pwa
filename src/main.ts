@@ -10,7 +10,10 @@ import { formatRoute, parseHash, type Route } from './app/router';
 import { GAMES, getGameById } from './games/registry';
 import type { GameHandle } from './games/types';
 import { createAudioFeedback } from './lib/audio';
+import { registerPwa } from './lib/pwa';
 import { createStore } from './lib/storage';
+
+registerPwa();
 
 function requireRoot(): HTMLElement {
   const el = document.getElementById('app');
