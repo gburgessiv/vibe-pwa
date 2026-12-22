@@ -7,28 +7,51 @@ A lightweight, offline-first TypeScript Progressive Web App (PWA) hosting simple
 - **Offline-first PWA**: Built with Vite, strict TypeScript, and `vite-plugin-pwa` (installable manifest, maskable/Apple touch icons, auto-updating service worker).
 - **Extensible game hub**: Hash-routed selector (`#/` and `#/play/<id>`) backed by a small `GameModule` interface and registry.
 - **Proof-of-concept Snake**: Pure grid engine with 2-step turn buffering, tail-vacation handling, progressive speed curve, HiDPI Canvas 2D renderer, touch swipe + on-screen D-pad + keyboard controls, auto-pause on tab/window blur or backgrounding, and persisted high scores.
+- **Brick Shuffle**: Original 6×6 sliding-block puzzle game with 300 prebuilt BFS-verified puzzles (100 Easy, 100 Medium, 100 Hard), smooth pointer dragging + keyboard controls, Undo/Reset/Hint, optimal-par tracking, and a scrollable Level Picker.
 - **Safe local persistence & audio**: In-memory session fallback when `localStorage` is blocked or full, plus optional Web Audio cues and subtle haptics gated by a persistent mute toggle.
 
 ## Scripts
 
-| Command                | Description                                                   |
-| ---------------------- | ------------------------------------------------------------- |
-| `npm run dev`          | Start the Vite development server                             |
-| `npm run build`        | Typecheck and build the production bundle into `dist/`        |
-| `npm run preview`      | Serve the production build locally                            |
-| `npm run typecheck`    | Run `tsc --noEmit` with strict settings                       |
-| `npm run lint`         | Run ESLint (`strictTypeChecked` for TypeScript files)         |
-| `npm run format`       | Format files with Prettier                                    |
-| `npm run format:check` | Check formatting with Prettier                                |
-| `npm run test`         | Run unit tests once with Vitest (Node environment)            |
-| `npm run check`        | Run `format:check`, `lint`, `test`, and `build` (incl. `tsc`) |
+| Command                    | Description                                                   |
+| -------------------------- | ------------------------------------------------------------- |
+| `npm run dev`              | Start the Vite development server                             |
+| `npm run build`            | Typecheck and build the production bundle into `dist/`        |
+| `npm run preview`          | Serve the production build locally                            |
+| `npm run typecheck`        | Run `tsc --noEmit` with strict settings                       |
+| `npm run lint`             | Run ESLint (`strictTypeChecked` for TypeScript files)         |
+| `npm run format`           | Format files with Prettier                                    |
+| `npm run format:check`     | Check formatting with Prettier                                |
+| `npm run test`             | Run unit tests once with Vitest (Node environment)            |
+| `npm run check`            | Run `format:check`, `lint`, `test`, and `build` (incl. `tsc`) |
+| `npm run generate:puzzles` | Generate deterministic Brick Shuffle puzzle packs offline     |
 
 GitHub Actions (`.github/workflows/ci.yml`) runs `npm run check` on pushes and pull requests targeting `main`.
+
+## Brick Shuffle Puzzle Generator
+
+Prebuilt puzzle packs live in `src/games/brick-shuffle/puzzles/{easy,medium,hard}.json` (100 puzzles each, ~8.9 KB total raw / `8,851` bytes) so builds do not re-run generation. Each puzzle is stored as `"<par>:<encoded>"`, where every block uses 2 ASCII chars (`h`/`H`/`v`/`V` for orientation & length 2/3, plus lowercase base-36 row-major cell index `0..35` / `0-9`, `a-z`; block 0 is always the horizontal length-2 target on row 2).
+
+Requires Node 22.18+ (native TypeScript type-stripping). Reproduce `hard.json` or generate a fresh pack with:
+
+```bash
+npm run generate:puzzles -- --difficulty=hard --seed=3001 --count=100 --out=src/games/brick-shuffle/puzzles/hard.json
+npm run generate:puzzles -- --help
+```
+
+Flags:
+
+- `--difficulty` (required): `easy`, `medium`, or `hard`
+- `--seed` (default `1`): initial unsigned decimal uint32 seed (`0..4294967295`)
+- `--count` (default `100`): number of unique puzzles to generate within the pack
+- `--out` (optional): output JSON filepath (prints JSON with `nextSeed` to stdout if omitted)
+- `--help`: show CLI usage
+
+Passing a previous pack's `nextSeed` via `--seed=<nextSeed>` continues the PRNG sequence; to guarantee zero cross-page duplicates across multiple packs, pass `exclude` programmatically to `generatePuzzlePack()` in `src/games/brick-shuffle/generator.ts`.
 
 ## Adding a New Game
 
 1. Create a folder under `src/games/<your-game>/` with your game logic, DOM-free unit tests, and view.
-2. Export a `GameModule` implementing `id`, `title`, `tagline`, `controlsSummary`, `accentColor`, `createPreview()`, and `mount(container, context)` (see `src/games/types.ts` and `src/games/snake/index.ts`).
+2. Export a `GameModule` implementing `id`, `title`, `tagline`, `controlsSummary`, `accentColor`, optional `scoreLabel`, `createPreview()`, and `mount(container, context)` (see `src/games/types.ts` and `src/games/snake/index.ts`).
 3. Ensure `mount()` returns a `{ unmount() }` handle that cancels animation frames, disconnects observers, and removes all event listeners.
 4. Register the module in `GAMES` inside `src/games/registry.ts`.
 

@@ -8,8 +8,7 @@ import {
   resetState,
   undoMove,
 } from './engine.ts';
-import { decodePuzzleEntry } from './format.ts';
-import { STARTER_PACKS } from './puzzles/starter.ts';
+import { getPuzzle, PUZZLE_PACKS } from './puzzles/index.ts';
 import { getHint } from './solver.ts';
 import {
   BOARD_SIZE,
@@ -118,7 +117,7 @@ function parseCursor(raw: string | null): {
     if (match) {
       const diff = match[1] as Difficulty;
       const idx = Number(match[2]);
-      const maxLen = STARTER_PACKS[diff].puzzles.length;
+      const maxLen = PUZZLE_PACKS[diff].puzzles.length;
       if (Number.isSafeInteger(idx) && idx >= 0 && idx < maxLen) {
         return { difficulty: diff, index: idx };
       }
@@ -150,6 +149,7 @@ export function mountBrickShuffle(
   let drag: DragSession | null = null;
   let winTimer: number | null = null;
   let showOverlay = false;
+  let pickerOpen = false;
   let cellPx = 0;
 
   const brickElements = new Map<number, HTMLElement>();
@@ -189,8 +189,11 @@ export function mountBrickShuffle(
   prevBtn.setAttribute('aria-label', 'Previous puzzle');
   prevBtn.append(createIcon('M15 18l-6-6 6-6'));
 
-  const levelPill = el('span', 'bs-level-pill', '1 / 2');
+  const levelPill = el('button', 'icon-btn bs-level-pill', '1 / 100');
+  levelPill.type = 'button';
   levelPill.id = 'bs-level-pill';
+  levelPill.setAttribute('aria-haspopup', 'dialog');
+  levelPill.setAttribute('aria-controls', 'bs-level-picker');
 
   const nextBtn = el('button', 'icon-btn bs-step-btn');
   nextBtn.type = 'button';
@@ -278,8 +281,43 @@ export function mountBrickShuffle(
     ),
   );
 
-  root.append(tabs, controlsRow, boardSlot, actions, hintText);
+  // Level picker dialog (native top-layer modal provides focus trap & document inertness)
+  const pickerDialog = el('dialog', 'bs-picker-dialog');
+  pickerDialog.id = 'bs-level-picker';
+  pickerDialog.setAttribute('aria-labelledby', 'bs-picker-title');
+
+  const pickerHeader = el('div', 'bs-picker-header');
+  const pickerTitleWrap = el('div', 'bs-picker-title-wrap');
+  const pickerTitle = el('h2', 'bs-picker-title', 'Easy Puzzles');
+  pickerTitle.id = 'bs-picker-title';
+  const pickerSubtitle = el('p', 'bs-picker-subtitle', '0 / 100 solved');
+  pickerTitleWrap.append(pickerTitle, pickerSubtitle);
+
+  const pickerCloseBtn = el('button', 'icon-btn bs-picker-close');
+  pickerCloseBtn.type = 'button';
+  pickerCloseBtn.id = 'bs-picker-close';
+  pickerCloseBtn.setAttribute('aria-label', 'Close level picker');
+  pickerCloseBtn.append(createIcon('M18 6L6 18M6 6l12 12'));
+  pickerHeader.append(pickerTitleWrap, pickerCloseBtn);
+
+  const pickerGrid = el('div', 'bs-picker-grid');
+  pickerDialog.append(pickerHeader, pickerGrid);
+
+  root.append(tabs, controlsRow, boardSlot, actions, hintText, pickerDialog);
   container.replaceChildren(root);
+
+  const countSolvedInPacks = (): number => {
+    let total = 0;
+    for (const diff of DIFFICULTIES) {
+      const len = PUZZLE_PACKS[diff].puzzles.length;
+      for (let i = 0; i < len; i += 1) {
+        if (progress.has(getPuzzle(diff, i).encoded)) {
+          total += 1;
+        }
+      }
+    }
+    return total;
+  };
 
   const clearWinTimer = (): void => {
     if (winTimer !== null) {
@@ -305,7 +343,7 @@ export function mountBrickShuffle(
       progress.set(currentEncoded, state.moves);
       context.setData('progress', JSON.stringify(Object.fromEntries(progress)));
     }
-    context.reportScore(progress.size);
+    context.reportScore(countSolvedInPacks());
   };
 
   const measureCellPx = (): number => {
@@ -367,13 +405,92 @@ export function mountBrickShuffle(
     renderHint();
   };
 
+  const renderPicker = (): void => {
+    const pack = PUZZLE_PACKS[difficulty];
+    pickerTitle.textContent = `${DIFFICULTY_LABELS[difficulty]} Puzzles`;
+
+    const fragment = document.createDocumentFragment();
+    let solvedCount = 0;
+    let activeTile: HTMLButtonElement | null = null;
+
+    for (let i = 0; i < pack.puzzles.length; i += 1) {
+      const puzzle = getPuzzle(difficulty, i);
+      const best = progress.get(puzzle.encoded);
+      const isSolved = best !== undefined;
+      const isOptimal = best !== undefined && best <= puzzle.par;
+      if (isSolved) {
+        solvedCount += 1;
+      }
+
+      const tile = el('button', 'bs-picker-item', String(i + 1));
+      tile.type = 'button';
+      tile.dataset['index'] = String(i);
+      if (isSolved) tile.classList.add('is-solved');
+      if (isOptimal) tile.classList.add('is-optimal');
+      if (i === index) {
+        tile.classList.add('is-current');
+        tile.setAttribute('aria-current', 'true');
+        activeTile = tile;
+      }
+      tile.setAttribute(
+        'aria-label',
+        isOptimal
+          ? `Puzzle ${i + 1}, solved optimally`
+          : isSolved
+            ? `Puzzle ${i + 1}, solved`
+            : `Puzzle ${i + 1}`,
+      );
+      fragment.append(tile);
+    }
+
+    pickerSubtitle.textContent = `${solvedCount} / ${pack.puzzles.length} solved`;
+    pickerGrid.replaceChildren(fragment);
+
+    if (activeTile) {
+      activeTile.scrollIntoView({ block: 'center' });
+      activeTile.focus({ preventScroll: true });
+    } else {
+      pickerCloseBtn.focus({ preventScroll: true });
+    }
+  };
+
+  const openPicker = (): void => {
+    if (pickerOpen) return;
+    cancelActiveDrag();
+    if (winTimer !== null) {
+      clearWinTimer();
+      showOverlay = true;
+    }
+    pickerOpen = true;
+    pickerDialog.showModal();
+    syncUi();
+    renderPicker();
+  };
+
+  const closePicker = (restoreFocus = true): void => {
+    if (!pickerOpen) return;
+    pickerOpen = false;
+    if (pickerDialog.open) {
+      pickerDialog.close();
+    }
+    syncUi();
+    if (restoreFocus) {
+      levelPill.focus({ preventScroll: true });
+    }
+  };
+
   const syncUi = (): void => {
-    const pack = STARTER_PACKS[difficulty];
+    const pack = PUZZLE_PACKS[difficulty];
     for (const [diff, btn] of tabButtons.entries()) {
       btn.setAttribute('aria-selected', String(diff === difficulty));
     }
 
     levelPill.textContent = `${index + 1} / ${pack.puzzles.length}`;
+    levelPill.setAttribute(
+      'aria-label',
+      `Choose puzzle, ${index + 1} of ${pack.puzzles.length}`,
+    );
+    levelPill.setAttribute('aria-expanded', String(pickerOpen));
     prevBtn.disabled = index <= 0;
     nextBtn.disabled = index >= pack.puzzles.length - 1;
 
@@ -388,15 +505,14 @@ export function mountBrickShuffle(
     undoBtn.disabled = state.history.length === 0 || state.solved;
     hintBtn.disabled = state.solved;
 
-    overlay.hidden = !showOverlay;
-    gridWell.inert = showOverlay;
-    if (showOverlay) {
-      const isOptimal = state.moves <= state.par;
-      overlayMeta.textContent = `Moves ${state.moves} • Par ${state.par}`;
-      overlayBadge.hidden = !isOptimal;
-      nextPuzzleBtn.textContent =
-        index < pack.puzzles.length - 1 ? 'Next Puzzle' : 'Done';
-    }
+    overlay.hidden = !showOverlay || pickerOpen;
+    gridWell.inert = showOverlay || pickerOpen;
+    if (overlay.hidden) return;
+    const isOptimal = state.moves <= state.par;
+    overlayMeta.textContent = `Moves ${state.moves} • Par ${state.par}`;
+    overlayBadge.hidden = !isOptimal;
+    nextPuzzleBtn.textContent =
+      index < pack.puzzles.length - 1 ? 'Next Puzzle' : 'Done';
   };
 
   const commitMove = (blockIndex: number, targetCoord: number): void => {
@@ -574,14 +690,16 @@ export function mountBrickShuffle(
   const loadPuzzle = (nextDiff: Difficulty, nextIdx: number): void => {
     clearWinTimer();
     cancelActiveDrag();
-    difficulty = nextDiff;
-    const pack = STARTER_PACKS[difficulty];
-    index = Math.max(0, Math.min(pack.puzzles.length - 1, nextIdx));
-    const entry = pack.puzzles[index];
-    if (!entry) {
-      throw new Error(`Missing puzzle ${difficulty}:${index}`);
+    if (pickerOpen) {
+      pickerOpen = false;
+      if (pickerDialog.open) {
+        pickerDialog.close();
+      }
     }
-    const puzzle = decodePuzzleEntry(entry);
+    difficulty = nextDiff;
+    const pack = PUZZLE_PACKS[difficulty];
+    index = Math.max(0, Math.min(pack.puzzles.length - 1, nextIdx));
+    const puzzle = getPuzzle(difficulty, index);
     currentEncoded = puzzle.encoded;
     state = createInitialState(puzzle);
     selectedIndex = 0;
@@ -594,7 +712,7 @@ export function mountBrickShuffle(
   };
 
   const stepPuzzle = (delta: -1 | 1): void => {
-    const len = STARTER_PACKS[difficulty].puzzles.length;
+    const len = PUZZLE_PACKS[difficulty].puzzles.length;
     const next = index + delta;
     if (next >= 0 && next < len) {
       loadPuzzle(difficulty, next);
@@ -631,6 +749,74 @@ export function mountBrickShuffle(
   };
 
   // Wire controls
+  levelPill.addEventListener('click', openPicker, opts);
+  pickerCloseBtn.addEventListener(
+    'click',
+    () => {
+      closePicker();
+    },
+    opts,
+  );
+  pickerGrid.addEventListener(
+    'click',
+    (e: MouseEvent) => {
+      const tile =
+        e.target instanceof Element
+          ? e.target.closest<HTMLButtonElement>('.bs-picker-item')
+          : null;
+      if (!tile) return;
+      const idx = Number(tile.dataset['index']);
+      if (!Number.isInteger(idx) || idx < 0) return;
+      if (idx === index) {
+        closePicker();
+        return;
+      }
+      loadPuzzle(difficulty, idx);
+      levelPill.focus({ preventScroll: true });
+    },
+    opts,
+  );
+
+  let pointerDownOnBackdrop = false;
+  const isOutsideDialog = (e: PointerEvent | MouseEvent): boolean => {
+    if (e.target !== pickerDialog) return false;
+    const rect = pickerDialog.getBoundingClientRect();
+    return (
+      e.clientX < rect.left ||
+      e.clientX > rect.right ||
+      e.clientY < rect.top ||
+      e.clientY > rect.bottom
+    );
+  };
+  pickerDialog.addEventListener(
+    'pointerdown',
+    (e: PointerEvent) => {
+      pointerDownOnBackdrop = isOutsideDialog(e);
+    },
+    opts,
+  );
+  pickerDialog.addEventListener(
+    'click',
+    (e: MouseEvent) => {
+      const shouldClose = pointerDownOnBackdrop && isOutsideDialog(e);
+      pointerDownOnBackdrop = false;
+      if (shouldClose) {
+        closePicker();
+      }
+    },
+    opts,
+  );
+  pickerDialog.addEventListener(
+    'close',
+    () => {
+      if (pickerOpen) {
+        pickerOpen = false;
+        syncUi();
+        levelPill.focus({ preventScroll: true });
+      }
+    },
+    opts,
+  );
   prevBtn.addEventListener(
     'click',
     () => {
@@ -652,7 +838,7 @@ export function mountBrickShuffle(
   nextPuzzleBtn.addEventListener(
     'click',
     () => {
-      const len = STARTER_PACKS[difficulty].puzzles.length;
+      const len = PUZZLE_PACKS[difficulty].puzzles.length;
       if (index < len - 1) {
         stepPuzzle(1);
       } else {
@@ -668,6 +854,7 @@ export function mountBrickShuffle(
     'keydown',
     (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (pickerOpen) return;
       if (isInteractiveControl(e.target)) return;
 
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -720,6 +907,9 @@ export function mountBrickShuffle(
   return {
     unmount(): void {
       clearWinTimer();
+      if (pickerDialog.open) {
+        pickerDialog.close();
+      }
       resizeObserver.disconnect();
       abortController.abort();
     },

@@ -114,7 +114,7 @@ export const brickShuffleGame: GameModule = {
   scoreLabel: 'Solved',
   controlsSummary: {
     mobile: 'Drag bricks to slide',
-    desktop: 'Drag or Arrows • Z Undo • H Hint',
+    desktop: 'Drag or Arrows • Z Undo • R Reset • H Hint',
   },
   accentColor: '#E86F52',
   createPreview: createBrickShufflePreview,
