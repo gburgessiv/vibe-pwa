@@ -11,8 +11,9 @@ export interface SeededRng {
 const UINT32_MOD = 0x1_0000_0000;
 
 /**
- * Deterministic 32-bit Mulberry32 PRNG.
- * Entire state is a single uint32 so `getSeed()` / `setSeed()` rewind exactly.
+ * Deterministic 32-bit Mulberry32 PRNG (algorithm by Tommy Ettinger, 2017;
+ * public domain / CC0). Entire state is a single uint32 so `getSeed()` /
+ * `setSeed()` rewind exactly.
  */
 export function createRng(initialSeed: number): SeededRng {
   let state = initialSeed >>> 0;

@@ -7,7 +7,7 @@ A lightweight, offline-first TypeScript Progressive Web App (PWA) hosting simple
 
 ## Features
 
-- **Offline-first PWA**: Built with Vite, strict TypeScript, and `vite-plugin-pwa` (installable manifest, maskable/Apple touch icons, auto-updating service worker).
+- **Offline-first PWA**: Built with Vite, strict TypeScript, and `vite-plugin-pwa` (installable manifest, maskable/Apple touch icons, service worker caching (updates on next launch without interrupting gameplay)).
 - **Extensible game hub**: Hash-routed selector (`#/` and `#/play/<id>`) backed by a small `GameModule` interface and registry.
 - **Proof-of-concept Snake**: Pure grid engine with 2-step turn buffering, tail-vacation handling, progressive speed curve, HiDPI Canvas 2D renderer, touch swipe + on-screen D-pad + keyboard controls, auto-pause on tab/window blur or backgrounding, and persisted high scores.
 - **Brick Shuffle**: Original 6×6 sliding-block puzzle game with 300 prebuilt BFS-verified puzzles (100 Easy, 100 Medium, 100 Hard), smooth pointer dragging + keyboard controls, Undo/Reset/Hint, optimal-par tracking, and a scrollable Level Picker.
@@ -67,3 +67,9 @@ Vite uses `base: './'`, and the PWA manifest sets `start_url: './'` and `scope: 
 
 - Hash routing (`#/play/<id>`) avoids requiring server-side rewrite rules for deep links.
 - Serve subpath deployments with a trailing slash (e.g., `https://<user>.github.io/vibe-pwa/`) so relative `./` asset, icon, manifest, and service-worker URLs resolve within the subpath.
+
+## Privacy & License
+
+Vibe Arcade runs entirely offline/locally with zero external network calls, analytics, or cookies. Game progress and settings are stored only in your browser's `localStorage` under the `vibe-arcade:` prefix.
+
+This repository is licensed under the [Apache License 2.0](./LICENSE). Third-party runtime and icon notices are listed in [`public/THIRD_PARTY_NOTICES.txt`](./public/THIRD_PARTY_NOTICES.txt) (copied to `THIRD_PARTY_NOTICES.txt` in `dist/`).

@@ -8,7 +8,7 @@ export default defineConfig({
   },
   plugins: [
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       includeAssets: ['icons/icon.svg', 'icons/apple-touch-icon.png'],
       manifest: {
         name: 'Vibe Arcade',
@@ -18,7 +18,8 @@ export default defineConfig({
         theme_color: '#131715',
         background_color: '#131715',
         display: 'standalone',
-        orientation: 'portrait',
+        orientation: 'any',
+        id: './',
         start_url: './',
         scope: './',
         icons: [
