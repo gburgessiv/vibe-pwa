@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SNAKE_CONFIG,
+  IDLE_TURN_QUEUE,
+  applyDirectionWithQueue,
   computeTickMs,
   createSnakeState,
   isOppositeDirection,
   pauseGame,
   queueDirection,
+  queueDirectionPair,
   spawnFood,
   startGame,
   stepSnake,
   togglePause,
+  toggleTurnQueue,
   type Direction,
   type Point,
   type SnakeState,
@@ -174,9 +178,19 @@ describe('snake engine', () => {
     const startedViaUp = queueDirection(ready, 'up');
     expect(startedViaUp.status).toBe('playing');
     expect(startedViaUp.direction).toBe('up');
+    expect(startedViaUp.inputQueue).toEqual(['up']);
 
     const ignoredDown = queueDirection(startedViaUp, 'down');
-    expect(ignoredDown.inputQueue).toEqual([]);
+    expect(ignoredDown).toBe(startedViaUp);
+
+    // Turning left immediately after starting upward must move up first (no neck collision).
+    const queuedLeft = queueDirection(startedViaUp, 'left');
+    const tick1 = stepSnake(queuedLeft);
+    expect(tick1.outcome).toBe('moved');
+    expect(tick1.state.direction).toBe('up');
+    const tick2 = stepSnake(tick1.state);
+    expect(tick2.outcome).toBe('moved');
+    expect(tick2.state.direction).toBe('left');
   });
 
   it('buffers up to 2 valid turns and consumes queued turns across ticks and collisions', () => {
@@ -403,5 +417,325 @@ describe('snake engine', () => {
     expect(pauseGame(won)).toBe(won);
     expect(togglePause(won)).toBe(won);
     expect(queueDirection(won, 'up')).toBe(won);
+  });
+
+  it('stages a turn pair without turning or expiring over time and executes across ticks', () => {
+    const start = makePlayingState({
+      snake: [
+        { x: 4, y: 6 },
+        { x: 4, y: 7 },
+      ],
+      direction: 'up',
+    });
+
+    const armed = toggleTurnQueue(start, IDLE_TURN_QUEUE);
+    expect(armed).toEqual({ mode: 'armed' });
+
+    const staged = applyDirectionWithQueue(start, armed, 'left');
+    expect(staged.outcome).toBe('staged');
+    expect(staged.state).toBe(start);
+    expect(staged.turnQueue).toEqual({ mode: 'staged', first: 'left' });
+
+    // Queue does not expire across elapsed game ticks.
+    const afterTick1 = stepSnake(staged.state).state;
+    const afterTick2 = stepSnake(afterTick1).state;
+    expect(afterTick2.direction).toBe('up');
+    expect(afterTick2.snake[0]).toEqual({ x: 4, y: 4 });
+
+    const committed = applyDirectionWithQueue(
+      afterTick2,
+      staged.turnQueue,
+      'down',
+    );
+    expect(committed.outcome).toBe('turned');
+    expect(committed.turnQueue).toEqual(IDLE_TURN_QUEUE);
+    expect(committed.state.inputQueue).toEqual(['left', 'down']);
+
+    const turn1 = stepSnake(committed.state).state;
+    expect(turn1.direction).toBe('left');
+    expect(turn1.snake[0]).toEqual({ x: 3, y: 4 });
+    expect(turn1.inputQueue).toEqual(['down']);
+
+    const turn2 = stepSnake(turn1).state;
+    expect(turn2.direction).toBe('down');
+    expect(turn2.snake[0]).toEqual({ x: 3, y: 5 });
+    expect(turn2.inputQueue).toEqual([]);
+  });
+
+  it('handles lane shifts, delayed turns, repeated valid turns, and same-heading no-ops', () => {
+    const facingUp = makePlayingState({ direction: 'up' });
+    const laneShift = queueDirectionPair(facingUp, 'left', 'up');
+    expect(laneShift.inputQueue).toEqual(['left', 'up']);
+
+    const facingRight = makePlayingState({ direction: 'right' });
+    const delayedTurn = queueDirectionPair(facingRight, 'right', 'down');
+    expect(delayedTurn.inputQueue).toEqual(['right', 'down']);
+    const d1 = stepSnake(delayedTurn).state;
+    expect(d1.direction).toBe('right');
+    expect(d1.snake[0]).toEqual({ x: 5, y: 4 });
+    const d2 = stepSnake(d1).state;
+    expect(d2.direction).toBe('down');
+    expect(d2.snake[0]).toEqual({ x: 5, y: 5 });
+
+    const repeatValid = applyDirectionWithQueue(
+      facingUp,
+      { mode: 'staged', first: 'left' },
+      'left',
+    );
+    expect(repeatValid.outcome).toBe('turned');
+    expect(repeatValid.turnQueue).toEqual(IDLE_TURN_QUEUE);
+    expect(repeatValid.state.inputQueue).toEqual(['left']);
+    const afterRepeat = stepSnake(repeatValid.state).state;
+    expect(afterRepeat.direction).toBe('left');
+    expect(afterRepeat.inputQueue).toEqual([]);
+
+    const repeatCurrent = applyDirectionWithQueue(
+      facingRight,
+      { mode: 'staged', first: 'right' },
+      'right',
+    );
+    expect(repeatCurrent.outcome).toBe('noop');
+    expect(repeatCurrent.state).toBe(facingRight);
+    expect(repeatCurrent.turnQueue).toEqual(IDLE_TURN_QUEUE);
+  });
+
+  it('rejects incompatible pairs and clears queue without modifying state', () => {
+    const playing = makePlayingState({ direction: 'right' });
+    const oppositePairs: Array<[Direction, Direction]> = [
+      ['down', 'up'],
+      ['up', 'down'],
+      ['left', 'right'],
+      ['right', 'left'],
+    ];
+
+    for (const [first, second] of oppositePairs) {
+      const result = applyDirectionWithQueue(
+        playing,
+        { mode: 'staged', first },
+        second,
+      );
+      expect(result.outcome).toBe('noop');
+      expect(result.state).toBe(playing);
+      expect(result.turnQueue).toEqual(IDLE_TURN_QUEUE);
+    }
+
+    // First direction opposite to current heading does not execute second alone.
+    const reversedFirst = applyDirectionWithQueue(
+      playing,
+      { mode: 'staged', first: 'left' },
+      'down',
+    );
+    expect(reversedFirst.outcome).toBe('noop');
+    expect(reversedFirst.state).toBe(playing);
+    expect(reversedFirst.turnQueue).toEqual(IDLE_TURN_QUEUE);
+  });
+
+  it('cancels armed and staged queues via toggleTurnQueue', () => {
+    const playing = makePlayingState({ direction: 'right' });
+    const armed = toggleTurnQueue(playing, IDLE_TURN_QUEUE);
+    expect(armed).toEqual({ mode: 'armed' });
+    expect(toggleTurnQueue(playing, armed)).toEqual(IDLE_TURN_QUEUE);
+
+    const staged = applyDirectionWithQueue(playing, armed, 'up').turnQueue;
+    expect(staged).toEqual({ mode: 'staged', first: 'up' });
+
+    const cancelled = toggleTurnQueue(playing, staged);
+    expect(cancelled).toEqual(IDLE_TURN_QUEUE);
+
+    // Subsequent direction behaves as a normal immediate turn.
+    const normal = applyDirectionWithQueue(playing, cancelled, 'down');
+    expect(normal.outcome).toBe('turned');
+    expect(normal.state.inputQueue).toEqual(['down']);
+  });
+
+  it('handles ready-state starts with queued pairs and incompatible pairs', () => {
+    const ready = createSnakeState({ cols: 10, rows: 10 }, () => 0);
+
+    // Arming and staging in ready mode does not start the game prematurely.
+    const armedReady = toggleTurnQueue(ready, IDLE_TURN_QUEUE);
+    expect(armedReady).toEqual({ mode: 'armed' });
+    const stagedReady = applyDirectionWithQueue(ready, armedReady, 'up');
+    expect(stagedReady.outcome).toBe('staged');
+    expect(stagedReady.state).toBe(ready);
+    expect(stagedReady.turnQueue).toEqual({ mode: 'staged', first: 'up' });
+
+    // Idle mode in ready state delegates to queueDirection.
+    const idleReadyValid = applyDirectionWithQueue(
+      ready,
+      IDLE_TURN_QUEUE,
+      'up',
+    );
+    expect(idleReadyValid.outcome).toBe('turned');
+    expect(idleReadyValid.state.status).toBe('playing');
+    expect(idleReadyValid.state.inputQueue).toEqual(['up']);
+    const idleReadyBad = applyDirectionWithQueue(
+      ready,
+      IDLE_TURN_QUEUE,
+      'left',
+    );
+    expect(idleReadyBad.outcome).toBe('ignored');
+    expect(idleReadyBad.state).toBe(ready);
+
+    const upLeft = applyDirectionWithQueue(
+      ready,
+      stagedReady.turnQueue,
+      'left',
+    );
+    expect(upLeft.outcome).toBe('turned');
+    expect(upLeft.turnQueue).toEqual(IDLE_TURN_QUEUE);
+    expect(upLeft.state.status).toBe('playing');
+    expect(upLeft.state.direction).toBe('up');
+    expect(upLeft.state.inputQueue).toEqual(['up', 'left']);
+
+    const t1 = stepSnake(upLeft.state).state;
+    expect(t1.direction).toBe('up');
+    expect(t1.snake[0]).toEqual({ x: 5, y: 4 });
+    const t2 = stepSnake(t1).state;
+    expect(t2.direction).toBe('left');
+    expect(t2.snake[0]).toEqual({ x: 4, y: 4 });
+
+    const rightDown = queueDirectionPair(ready, 'right', 'down');
+    expect(rightDown.status).toBe('playing');
+    expect(rightDown.inputQueue).toEqual(['right', 'down']);
+    const r1 = stepSnake(rightDown).state;
+    expect(r1.direction).toBe('right');
+    const r2 = stepSnake(r1).state;
+    expect(r2.direction).toBe('down');
+
+    const rightRight = queueDirectionPair(ready, 'right', 'right');
+    expect(rightRight.status).toBe('playing');
+    expect(rightRight.direction).toBe('right');
+    expect(rightRight.inputQueue).toEqual([]);
+
+    const upUp = queueDirectionPair(ready, 'up', 'up');
+    expect(upUp.status).toBe('playing');
+    expect(upUp.direction).toBe('up');
+    expect(upUp.inputQueue).toEqual(['up']);
+    // Regression: queuing 'left' immediately after ('up', 'up') moves up before turning left.
+    const upUpLeft = queueDirection(upUp, 'left');
+    const u1 = stepSnake(upUpLeft);
+    expect(u1.outcome).toBe('moved');
+    expect(u1.state.direction).toBe('up');
+    const u2 = stepSnake(u1.state);
+    expect(u2.outcome).toBe('moved');
+    expect(u2.state.direction).toBe('left');
+
+    const badFirst = applyDirectionWithQueue(
+      ready,
+      { mode: 'staged', first: 'left' },
+      'down',
+    );
+    expect(badFirst.outcome).toBe('noop');
+    expect(badFirst.state).toBe(ready);
+    expect(badFirst.turnQueue).toEqual(IDLE_TURN_QUEUE);
+
+    const badPair = applyDirectionWithQueue(
+      ready,
+      { mode: 'staged', first: 'up' },
+      'down',
+    );
+    expect(badPair.outcome).toBe('noop');
+    expect(badPair.state).toBe(ready);
+    expect(badPair.turnQueue).toEqual(IDLE_TURN_QUEUE);
+  });
+
+  it('guards pause, terminal states, idle passthrough, and inputQueue backlog', () => {
+    const playing = makePlayingState({ direction: 'right' });
+
+    // Idle mode delegates to queueDirection.
+    const idleTurn = applyDirectionWithQueue(playing, IDLE_TURN_QUEUE, 'up');
+    expect(idleTurn.outcome).toBe('turned');
+    expect(idleTurn.state.inputQueue).toEqual(['up']);
+    const idleNoop = applyDirectionWithQueue(playing, IDLE_TURN_QUEUE, 'left');
+    expect(idleNoop.outcome).toBe('ignored');
+    expect(idleNoop.state).toBe(playing);
+
+    // Pause preserves armed and staged queues on ignored inputs; toggle cancels but cannot arm.
+    const armedQueue = { mode: 'armed' } as const;
+    const stagedQueue = { mode: 'staged', first: 'left' } as const;
+    const paused = pauseGame(playing);
+    expect(queueDirectionPair(paused, 'up', 'left')).toBe(paused);
+    expect(toggleTurnQueue(paused, IDLE_TURN_QUEUE)).toEqual(IDLE_TURN_QUEUE);
+    expect(toggleTurnQueue(paused, armedQueue)).toEqual(IDLE_TURN_QUEUE);
+    expect(toggleTurnQueue(paused, stagedQueue)).toEqual(IDLE_TURN_QUEUE);
+    const ignoredArmed = applyDirectionWithQueue(paused, armedQueue, 'down');
+    expect(ignoredArmed.outcome).toBe('ignored');
+    expect(ignoredArmed.turnQueue).toEqual(armedQueue);
+    const ignoredPaused = applyDirectionWithQueue(paused, stagedQueue, 'down');
+    expect(ignoredPaused.outcome).toBe('ignored');
+    expect(ignoredPaused.state).toBe(paused);
+    expect(ignoredPaused.turnQueue).toEqual(stagedQueue);
+
+    // Resuming lets the buffered pair complete against the active heading.
+    const resumed = togglePause(
+      makePlayingState({ direction: 'up', status: 'paused' }),
+    );
+    const afterResume = applyDirectionWithQueue(resumed, stagedQueue, 'down');
+    expect(afterResume.outcome).toBe('turned');
+    expect(afterResume.state.inputQueue).toEqual(['left', 'down']);
+
+    // Terminal states cannot arm, apply queued directions, and reset stale active queues.
+    for (const status of ['gameover', 'won'] as const) {
+      const terminal = makePlayingState({
+        status,
+        food: status === 'won' ? null : { x: 0, y: 0 },
+      });
+      expect(toggleTurnQueue(terminal, IDLE_TURN_QUEUE)).toEqual(
+        IDLE_TURN_QUEUE,
+      );
+      expect(toggleTurnQueue(terminal, armedQueue)).toEqual(IDLE_TURN_QUEUE);
+      expect(toggleTurnQueue(terminal, stagedQueue)).toEqual(IDLE_TURN_QUEUE);
+      const terminalArmed = applyDirectionWithQueue(
+        terminal,
+        armedQueue,
+        'down',
+      );
+      expect(terminalArmed.outcome).toBe('ignored');
+      expect(terminalArmed.turnQueue).toEqual(IDLE_TURN_QUEUE);
+      const terminalStaged = applyDirectionWithQueue(
+        terminal,
+        stagedQueue,
+        'down',
+      );
+      expect(terminalStaged.outcome).toBe('ignored');
+      expect(terminalStaged.turnQueue).toEqual(IDLE_TURN_QUEUE);
+      expect(queueDirectionPair(terminal, 'up', 'left')).toBe(terminal);
+    }
+
+    // Existing 1-turn backlog validates against inputQueue[0], not state.direction.
+    const oneQueued = makePlayingState({
+      direction: 'right',
+      inputQueue: ['up'],
+    });
+    expect(queueDirectionPair(oneQueued, 'down', 'left')).toBe(oneQueued);
+    expect(queueDirectionPair(oneQueued, 'up', 'up')).toBe(oneQueued);
+    expect(queueDirectionPair(oneQueued, 'right', 'right').inputQueue).toEqual([
+      'up',
+      'right',
+    ]);
+
+    const appended = queueDirectionPair(oneQueued, 'left', 'down');
+    expect(appended.inputQueue).toEqual(['up', 'left', 'down']);
+    const s1 = stepSnake(appended).state;
+    expect(s1.direction).toBe('up');
+    const s2 = stepSnake(s1).state;
+    expect(s2.direction).toBe('left');
+    const s3 = stepSnake(s2).state;
+    expect(s3.direction).toBe('down');
+    expect(s3.inputQueue).toEqual([]);
+
+    // Backlog of >= 2 rejects new pairs and clears the Queue toggle.
+    const fullBacklog = makePlayingState({
+      direction: 'right',
+      inputQueue: ['up', 'left'],
+    });
+    const rejected = applyDirectionWithQueue(
+      fullBacklog,
+      { mode: 'staged', first: 'down' },
+      'right',
+    );
+    expect(rejected.outcome).toBe('noop');
+    expect(rejected.state).toBe(fullBacklog);
+    expect(rejected.turnQueue).toEqual(IDLE_TURN_QUEUE);
   });
 });
