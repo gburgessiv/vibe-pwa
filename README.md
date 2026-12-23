@@ -7,7 +7,7 @@ A lightweight, offline-first TypeScript Progressive Web App (PWA) hosting simple
 
 ## Features
 
-- **Offline-first PWA**: Built with Vite, strict TypeScript, and `vite-plugin-pwa` (installable manifest, maskable/Apple touch icons, service worker caching (updates on next launch without interrupting gameplay)).
+- **Offline-first PWA**: Built with Vite, strict TypeScript, and `vite-plugin-pwa` (installable manifest, maskable/Apple touch icons, and service worker caching that updates on next launch without interrupting gameplay).
 - **Extensible game hub**: Hash-routed selector (`#/` and `#/play/<id>`) backed by a small `GameModule` interface and registry.
 - **Proof-of-concept Snake**: Pure grid engine with 2-step turn buffering, tail-vacation handling, progressive speed curve, HiDPI Canvas 2D renderer, touch swipe + on-screen D-pad + keyboard controls, auto-pause on tab/window blur or backgrounding, and persisted high scores.
 - **Brick Shuffle**: Original 6×6 sliding-block puzzle game with 300 prebuilt BFS-verified puzzles (100 Easy, 100 Medium, 100 Hard), smooth pointer dragging + keyboard controls, Undo/Reset/Hint, optimal-par tracking, and a scrollable Level Picker.
@@ -63,10 +63,12 @@ Passing a previous pack's `nextSeed` via `--seed=<nextSeed>` continues the PRNG 
 
 ## Deployment
 
-Vite uses `base: './'`, and the PWA manifest sets `start_url: './'` and `scope: './'`, so `dist/` can be deployed directly to either a domain root or a subpath host such as GitHub Pages (`/vibe-pwa/`).
+GitHub Actions (`.github/workflows/deploy-pages.yml`) automatically runs `npm run check` and publishes `dist/` to GitHub Pages (`https://gburgessiv.github.io/vibe-pwa/`) on every push to `main` (and via manual `workflow_dispatch`), once GitHub Pages is configured with **Source: GitHub Actions** in repository settings.
+
+Vite uses `base: './'`, and the PWA manifest sets `id: './'`, `start_url: './'`, and `scope: './'`, so `dist/` can be deployed directly to either a domain root or a subpath host such as GitHub Pages (`/vibe-pwa/`).
 
 - Hash routing (`#/play/<id>`) avoids requiring server-side rewrite rules for deep links.
-- Serve subpath deployments with a trailing slash (e.g., `https://<user>.github.io/vibe-pwa/`) so relative `./` asset, icon, manifest, and service-worker URLs resolve within the subpath.
+- Serve subpath deployments with a trailing slash (e.g., `https://gburgessiv.github.io/vibe-pwa/`) so relative `./` asset, icon, manifest, and service-worker URLs resolve within the subpath.
 
 ## Privacy & License
 
