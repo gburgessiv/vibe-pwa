@@ -29,8 +29,8 @@ function createBrickShufflePreview(): SVGElement {
       width: '164',
       height: '164',
       rx: '14',
-      fill: '#1b221e',
-      stroke: '#35413a',
+      fill: '#1e2422',
+      stroke: '#343c39',
       'stroke-width': '3',
     }),
     // Exit notch on row 3
@@ -41,17 +41,17 @@ function createBrickShufflePreview(): SVGElement {
       height: '26',
       rx: '3',
       fill: '#101512',
-      stroke: '#E86F52',
+      stroke: '#C49CF0',
       'stroke-width': '2',
     }),
-    // Wood bricks
+    // Stone-taupe blocker bricks
     svgEl('rect', {
       x: '88',
       y: '28',
       width: '24',
       height: '72',
       rx: '6',
-      fill: '#9d7652',
+      fill: '#8e7e7a',
     }),
     svgEl('rect', {
       x: '118',
@@ -59,7 +59,7 @@ function createBrickShufflePreview(): SVGElement {
       width: '72',
       height: '24',
       rx: '6',
-      fill: '#b88b5a',
+      fill: '#a8968e',
     }),
     svgEl('rect', {
       x: '196',
@@ -67,7 +67,7 @@ function createBrickShufflePreview(): SVGElement {
       width: '24',
       height: '72',
       rx: '6',
-      fill: '#d7b788',
+      fill: '#cfc4b6',
     }),
     svgEl('rect', {
       x: '142',
@@ -75,7 +75,7 @@ function createBrickShufflePreview(): SVGElement {
       width: '78',
       height: '24',
       rx: '6',
-      fill: '#c9a476',
+      fill: '#bfb0a3',
     }),
     svgEl('rect', {
       x: '88',
@@ -83,21 +83,21 @@ function createBrickShufflePreview(): SVGElement {
       width: '50',
       height: '24',
       rx: '6',
-      fill: '#c9a476',
+      fill: '#bfb0a3',
     }),
-    // Target coral brick
+    // Target lilac brick
     svgEl('rect', {
       x: '118',
       y: '75',
       width: '52',
       height: '24',
       rx: '6',
-      fill: '#E86F52',
+      fill: '#C49CF0',
     }),
     svgEl('path', {
       d: 'M140 81 L148 87 L140 93',
       fill: 'none',
-      stroke: '#F3EFE6',
+      stroke: '#181222',
       'stroke-width': '2.5',
       'stroke-linecap': 'round',
       'stroke-linejoin': 'round',
@@ -110,13 +110,13 @@ function createBrickShufflePreview(): SVGElement {
 export const brickShuffleGame: GameModule = {
   id: 'brick-shuffle',
   title: 'Brick Shuffle',
-  tagline: 'Slide wooden bricks to clear a path out for the coral block.',
+  tagline: 'Slide bricks to clear a path out for the lilac block.',
   scoreLabel: 'Solved',
   controlsSummary: {
     mobile: 'Drag bricks to slide',
     desktop: 'Drag or Arrows • Z Undo • R Reset • H Hint',
   },
-  accentColor: '#E86F52',
+  accentColor: '#C49CF0',
   createPreview: createBrickShufflePreview,
   mount: mountBrickShuffle,
 };

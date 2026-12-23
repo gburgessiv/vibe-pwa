@@ -2,14 +2,15 @@ import type { Direction, Point, SnakeState } from './engine';
 
 const BOARD_BG = '#101512';
 const BOARD_CHECKER = 'rgba(243, 239, 230, 0.022)';
-const FOOD_COLOR = '#e86f52';
-const FOOD_HIGHLIGHT = 'rgba(243, 239, 230, 0.45)';
+const FOOD_COLOR = '#c49cf0';
+const FOOD_HALO = 'rgba(196, 156, 240, 0.18)';
+const FOOD_HIGHLIGHT = 'rgba(248, 242, 255, 0.55)';
 const EYE_SCLERA = '#f3efe6';
 const EYE_PUPIL = '#131715';
 
-// RGB tuples for smooth emerald head-to-tail interpolation.
-const HEAD_RGB = [111, 214, 135] as const;
-const TAIL_RGB = [62, 154, 87] as const;
+// RGB tuples for smooth sage-emerald head-to-tail interpolation.
+const HEAD_RGB = [114, 214, 153] as const;
+const TAIL_RGB = [60, 148, 105] as const;
 
 const DIRECTION_VECTORS: Record<Direction, readonly [number, number]> = {
   right: [1, 0],
@@ -128,12 +129,17 @@ export function renderSnakeBoard(
     }
   }
 
-  // Pulsing coral-terracotta food berry
+  // Pulsing lilac food berry with a soft halo
   if (state.food) {
     const pulse = 1 + Math.sin(nowMs / 350) * 0.06;
     const fcx = (state.food.x + 0.5) * cellSize;
     const fcy = (state.food.y + 0.5) * cellSize;
     const radius = cellSize * 0.36 * pulse;
+
+    ctx.fillStyle = FOOD_HALO;
+    ctx.beginPath();
+    ctx.arc(fcx, fcy, radius * 1.28, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.fillStyle = FOOD_COLOR;
     ctx.beginPath();
@@ -192,7 +198,7 @@ export function renderSnakeBoard(
     ctx.fillStyle = 'rgba(16, 21, 18, 0.32)';
     ctx.fillRect(0, 0, cssSize, cssSize);
   } else if (state.status === 'won') {
-    ctx.fillStyle = 'rgba(94, 196, 118, 0.14)';
+    ctx.fillStyle = 'rgba(114, 214, 153, 0.14)';
     ctx.fillRect(0, 0, cssSize, cssSize);
   }
 
