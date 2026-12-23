@@ -1,5 +1,8 @@
 # Vibe Arcade
 
+> [!NOTE]
+> **100% vibe-coded:** Every line of code, asset, puzzle generator, test, and doc in this repository was written by AI with human direction and review. Use at your own risk.
+
 A lightweight, offline-first TypeScript Progressive Web App (PWA) hosting simple pocket arcade games built for mobile and desktop browsers.
 
 ## Features
