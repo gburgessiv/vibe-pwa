@@ -32,6 +32,23 @@ export interface StepResult {
   readonly outcome: TickOutcome;
 }
 
+export type TurnQueueState =
+  | { readonly mode: 'idle' }
+  | { readonly mode: 'armed' }
+  | { readonly mode: 'staged'; readonly first: Direction };
+
+export const IDLE_TURN_QUEUE = {
+  mode: 'idle',
+} as const satisfies TurnQueueState;
+
+export type DirectionInputOutcome = 'ignored' | 'staged' | 'turned' | 'noop';
+
+export interface DirectionInputResult {
+  readonly state: SnakeState;
+  readonly turnQueue: TurnQueueState;
+  readonly outcome: DirectionInputOutcome;
+}
+
 export const DEFAULT_SNAKE_CONFIG: SnakeConfig = {
   cols: 18,
   rows: 18,
@@ -40,6 +57,7 @@ export const DEFAULT_SNAKE_CONFIG: SnakeConfig = {
   speedStepMs: 3,
 };
 
+// Single turns stop at 2; queueDirectionPair may append one pair when length < 2 (max 3).
 const MAX_INPUT_QUEUE = 2;
 
 const DIRECTION_DELTAS: Record<Direction, Point> = {
@@ -188,7 +206,7 @@ export function queueDirection(state: SnakeState, next: Direction): SnakeState {
     return {
       ...state,
       direction: next,
-      inputQueue: [],
+      inputQueue: next === state.direction ? [] : [next],
       status: 'playing',
     };
   }
@@ -210,6 +228,99 @@ export function queueDirection(state: SnakeState, next: Direction): SnakeState {
   return {
     ...state,
     inputQueue: [...state.inputQueue, next],
+  };
+}
+
+export function queueDirectionPair(
+  state: SnakeState,
+  first: Direction,
+  second: Direction,
+): SnakeState {
+  if (isOppositeDirection(first, second)) {
+    return state;
+  }
+  if (first === second) {
+    return queueDirection(state, first);
+  }
+
+  if (state.status === 'ready') {
+    if (isOppositeDirection(first, state.direction)) {
+      return state;
+    }
+    return {
+      ...state,
+      direction: first,
+      inputQueue: [first, second],
+      status: 'playing',
+    };
+  }
+
+  if (
+    state.status !== 'playing' ||
+    state.inputQueue.length >= MAX_INPUT_QUEUE
+  ) {
+    return state;
+  }
+
+  const reference =
+    state.inputQueue[state.inputQueue.length - 1] ?? state.direction;
+  if (isOppositeDirection(first, reference)) {
+    return state;
+  }
+
+  return {
+    ...state,
+    inputQueue: [...state.inputQueue, first, second],
+  };
+}
+
+export function toggleTurnQueue(
+  state: SnakeState,
+  turnQueue: TurnQueueState,
+): TurnQueueState {
+  if (turnQueue.mode !== 'idle') {
+    return IDLE_TURN_QUEUE;
+  }
+  if (state.status === 'playing' || state.status === 'ready') {
+    return { mode: 'armed' };
+  }
+  return turnQueue;
+}
+
+export function applyDirectionWithQueue(
+  state: SnakeState,
+  turnQueue: TurnQueueState,
+  dir: Direction,
+): DirectionInputResult {
+  if (state.status === 'paused') {
+    return { state, turnQueue, outcome: 'ignored' };
+  }
+  if (state.status !== 'playing' && state.status !== 'ready') {
+    return { state, turnQueue: IDLE_TURN_QUEUE, outcome: 'ignored' };
+  }
+
+  if (turnQueue.mode === 'idle') {
+    const nextState = queueDirection(state, dir);
+    return {
+      state: nextState,
+      turnQueue,
+      outcome: nextState !== state ? 'turned' : 'ignored',
+    };
+  }
+
+  if (turnQueue.mode === 'armed') {
+    return {
+      state,
+      turnQueue: { mode: 'staged', first: dir },
+      outcome: 'staged',
+    };
+  }
+
+  const nextState = queueDirectionPair(state, turnQueue.first, dir);
+  return {
+    state: nextState,
+    turnQueue: IDLE_TURN_QUEUE,
+    outcome: nextState !== state ? 'turned' : 'noop',
   };
 }
 

@@ -61,8 +61,8 @@ export const snakeGame: GameModule = {
   title: 'Snake',
   tagline: 'Classic grid arcade. Grow long without crossing your tail.',
   controlsSummary: {
-    mobile: 'Swipe or D-pad',
-    desktop: 'Arrows / WASD • Space to pause',
+    mobile: 'Swipe or D-pad • 2× Queue turn pair',
+    desktop: 'Arrows / WASD • Q queue pair • Space pause',
   },
   accentColor: '#5EC476',
   createPreview: createSnakePreview,

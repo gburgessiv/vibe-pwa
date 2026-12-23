@@ -9,7 +9,7 @@ A lightweight, offline-first TypeScript Progressive Web App (PWA) hosting simple
 
 - **Offline-first PWA**: Built with Vite, strict TypeScript, and `vite-plugin-pwa` (installable manifest, maskable/Apple touch icons, and service worker caching that updates on next launch without interrupting gameplay).
 - **Extensible game hub**: Hash-routed selector (`#/` and `#/play/<id>`) backed by a small `GameModule` interface and registry.
-- **Proof-of-concept Snake**: Pure grid engine with 2-step turn buffering, tail-vacation handling, progressive speed curve, HiDPI Canvas 2D renderer, touch swipe + on-screen D-pad + keyboard controls, auto-pause on tab/window blur or backgrounding, and persisted high scores.
+- **Proof-of-concept Snake**: Pure grid engine with turn buffering (2 single turns, up to 3 with a queued pair), tail-vacation handling, progressive speed curve, HiDPI Canvas 2D renderer, touch swipe + on-screen D-pad + keyboard controls, a `2×` Queue toggle (`Q`) for turn pairs, auto-pause on tab/window blur or backgrounding, and persisted high scores.
 - **Brick Shuffle**: Original 6×6 sliding-block puzzle game with 300 prebuilt BFS-verified puzzles (100 Easy, 100 Medium, 100 Hard), smooth pointer dragging + keyboard controls, Undo/Reset/Hint, optimal-par tracking, and a scrollable Level Picker.
 - **Block Fit**: 10×10 polyomino line-clearing puzzle with 19 normalized shapes, streak bonuses, touch-lifted drag ghost + tap-to-place + keyboard controls, and persisted best scores.
 - **2048**: 4×4 tile-merging game with strict single-merge-per-turn rules, smooth transform-animated slides, 20-step Undo (session-only), swipe + keyboard controls, Keep Going past 2048, and persisted active board state and best score.
