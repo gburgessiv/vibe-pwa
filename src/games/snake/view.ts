@@ -3,14 +3,17 @@ import './snake.css';
 import type { GameContext, GameHandle } from '../types';
 import {
   DEFAULT_SNAKE_CONFIG,
+  IDLE_TURN_QUEUE,
+  applyDirectionWithQueue,
   createSnakeState,
   pauseGame,
-  queueDirection,
   startGame,
   stepSnake,
   togglePause,
+  toggleTurnQueue,
   type Direction,
   type SnakeState,
+  type TurnQueueState,
 } from './engine';
 import { renderSnakeBoard, resizeCanvas } from './renderer';
 
@@ -34,6 +37,13 @@ const ARROW_PATHS: Record<Direction, string> = {
   down: 'M6 9l6 6 6-6',
   left: 'M15 18l-6-6 6-6',
   right: 'M9 18l6-6-6-6',
+};
+
+const DIRECTION_SYMBOLS: Record<Direction, string> = {
+  up: '↑',
+  down: '↓',
+  left: '←',
+  right: '→',
 };
 
 const OVERLAY_COPY = {
@@ -95,6 +105,7 @@ export function mountSnakeGame(
   const listenerOpts = { signal: abortController.signal };
 
   let state: SnakeState = createSnakeState(config);
+  let turnQueue: TurnQueueState = IDLE_TURN_QUEUE;
   let highScore = context.getHighScore();
   let newBestThisRun = false;
   let accumulatorMs = 0;
@@ -160,10 +171,11 @@ export function mountSnakeGame(
   overlayHint.className = 'snake-overlay-hint';
   const mobileHint = document.createElement('span');
   mobileHint.className = 'game-controls-mobile';
-  mobileHint.textContent = 'Swipe board or tap D-pad';
+  mobileHint.textContent = 'Swipe or D-pad • Tap 2× Queue for a turn pair';
   const desktopHint = document.createElement('span');
   desktopHint.className = 'game-controls-desktop';
-  desktopHint.textContent = 'Arrow keys or WASD • Space to pause';
+  desktopHint.textContent =
+    'Arrows or WASD • Q to queue a pair • Space to pause';
   overlayHint.append(mobileHint, desktopHint);
 
   overlay.append(
@@ -181,6 +193,92 @@ export function mountSnakeGame(
   dpad.className = 'snake-dpad';
   dpad.setAttribute('aria-label', 'Direction controls');
 
+  const wireDpadButtonPress = (
+    btn: HTMLButtonElement,
+    onActivate: () => void,
+  ): (() => void) => {
+    let pressedPointerId: number | null = null;
+    const clearPress = (): void => {
+      if (pressedPointerId !== null || btn.classList.contains('is-pressed')) {
+        pressedPointerId = null;
+        btn.classList.remove('is-pressed');
+      }
+    };
+
+    btn.addEventListener(
+      'pointerdown',
+      (e: PointerEvent) => {
+        if (btn.disabled || e.button !== 0 || !e.isPrimary) return;
+        e.preventDefault();
+        pressedPointerId = e.pointerId;
+        btn.classList.add('is-pressed');
+        onActivate();
+      },
+      listenerOpts,
+    );
+
+    const release = (e: PointerEvent): void => {
+      if (pressedPointerId === e.pointerId) {
+        clearPress();
+      }
+    };
+    btn.addEventListener('pointerup', release, listenerOpts);
+    btn.addEventListener('pointercancel', release, listenerOpts);
+    btn.addEventListener('pointerleave', release, listenerOpts);
+    window.addEventListener('pointerup', release, listenerOpts);
+    window.addEventListener('pointercancel', release, listenerOpts);
+    window.addEventListener('blur', clearPress, listenerOpts);
+
+    // Support keyboard/screen-reader activation without double-firing on pointerdown.
+    btn.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        if (e.detail === 0 && !btn.disabled) {
+          onActivate();
+        }
+      },
+      listenerOpts,
+    );
+    return clearPress;
+  };
+
+  const queueBtn = document.createElement('button');
+  queueBtn.type = 'button';
+  queueBtn.id = 'dpad-queue';
+  queueBtn.className = 'snake-dpad-btn snake-dpad-queue';
+  queueBtn.setAttribute('aria-pressed', 'false');
+
+  const queueIdleEl = document.createElement('span');
+  queueIdleEl.className = 'snake-dpad-queue-idle';
+  queueIdleEl.setAttribute('aria-hidden', 'true');
+  queueIdleEl.textContent = '2×';
+
+  const queueSlotsEl = document.createElement('span');
+  queueSlotsEl.className = 'snake-dpad-queue-slots';
+  queueSlotsEl.setAttribute('aria-hidden', 'true');
+  queueSlotsEl.hidden = true;
+
+  const queueSlotFirstEl = document.createElement('span');
+  queueSlotFirstEl.className = 'snake-dpad-queue-slot';
+  queueSlotFirstEl.textContent = '·';
+
+  const queueSlotSecondEl = document.createElement('span');
+  queueSlotSecondEl.className = 'snake-dpad-queue-slot';
+  queueSlotSecondEl.textContent = '·';
+
+  queueSlotsEl.append(queueSlotFirstEl, queueSlotSecondEl);
+
+  const queueLabelEl = document.createElement('span');
+  queueLabelEl.className = 'snake-dpad-queue-label';
+  queueLabelEl.textContent = 'Queue';
+
+  queueBtn.append(queueIdleEl, queueSlotsEl, queueLabelEl);
+  const clearQueuePress = wireDpadButtonPress(queueBtn, () => {
+    handleQueueToggle();
+  });
+  dpad.append(queueBtn);
+
+  const dpadButtons = new Map<Direction, HTMLButtonElement>();
   for (const dir of ['up', 'left', 'down', 'right'] as const) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -188,41 +286,10 @@ export function mountSnakeGame(
     btn.className = `snake-dpad-btn snake-dpad-${dir}`;
     btn.setAttribute('aria-label', `Move ${dir}`);
     btn.append(createArrowSvg(dir));
-
-    let pressedPointerId: number | null = null;
-    btn.addEventListener(
-      'pointerdown',
-      (e: PointerEvent) => {
-        if (e.button !== 0 || !e.isPrimary) return;
-        e.preventDefault();
-        pressedPointerId = e.pointerId;
-        btn.classList.add('is-pressed');
-        applyDirectionInput(dir);
-      },
-      listenerOpts,
-    );
-
-    const release = (e: PointerEvent): void => {
-      if (pressedPointerId === e.pointerId) {
-        pressedPointerId = null;
-        btn.classList.remove('is-pressed');
-      }
-    };
-    btn.addEventListener('pointerup', release, listenerOpts);
-    btn.addEventListener('pointercancel', release, listenerOpts);
-    btn.addEventListener('pointerleave', release, listenerOpts);
-
-    // Support keyboard/screen-reader activation without double-firing on pointerdown.
-    btn.addEventListener(
-      'click',
-      (e: MouseEvent) => {
-        if (e.detail === 0) {
-          applyDirectionInput(dir);
-        }
-      },
-      listenerOpts,
-    );
-
+    wireDpadButtonPress(btn, () => {
+      applyDirectionInput(dir);
+    });
+    dpadButtons.set(dir, btn);
     dpad.append(btn);
   }
 
@@ -236,12 +303,39 @@ export function mountSnakeGame(
 
     const isPlaying = state.status === 'playing';
     const isPaused = state.status === 'paused';
+    const isReady = state.status === 'ready';
     pauseBtn.disabled = !isPlaying && !isPaused;
     pauseBtn.textContent = isPaused ? 'Resume' : 'Pause';
     pauseBtn.setAttribute(
       'aria-label',
       isPaused ? 'Resume game' : 'Pause game',
     );
+
+    const isQueueActive = turnQueue.mode !== 'idle';
+    const stagedDir = turnQueue.mode === 'staged' ? turnQueue.first : null;
+    queueBtn.disabled = !isPlaying && !isReady && !isQueueActive;
+    if (queueBtn.disabled) {
+      clearQueuePress();
+    }
+    queueBtn.setAttribute('aria-pressed', String(isQueueActive));
+    queueBtn.classList.toggle('is-armed', isQueueActive);
+    queueIdleEl.hidden = isQueueActive;
+    queueSlotsEl.hidden = !isQueueActive;
+    queueSlotFirstEl.textContent = stagedDir
+      ? DIRECTION_SYMBOLS[stagedDir]
+      : '·';
+    queueSlotFirstEl.classList.toggle('is-filled', stagedDir !== null);
+    queueBtn.setAttribute(
+      'aria-label',
+      stagedDir
+        ? `Cancel turn queue (${stagedDir} staged, ${isPaused ? 'paused' : 'waiting for second direction'})`
+        : isQueueActive
+          ? `Cancel turn queue (${isPaused ? 'paused' : 'waiting for first direction'})`
+          : 'Queue 2-step turn',
+    );
+    for (const [dir, btn] of dpadButtons) {
+      btn.classList.toggle('is-staged', stagedDir === dir);
+    }
 
     if (state.status === 'playing') {
       overlay.hidden = true;
@@ -273,6 +367,7 @@ export function mountSnakeGame(
     if (autoStart) {
       state = startGame(state);
     }
+    turnQueue = IDLE_TURN_QUEUE;
     highScore = context.getHighScore();
     newBestThisRun = false;
     activePointerId = null;
@@ -281,17 +376,38 @@ export function mountSnakeGame(
     syncUi();
   };
 
-  const applyDirectionInput = (dir: Direction): void => {
-    const prevStatus = state.status;
-    const nextState = queueDirection(state, dir);
-    if (nextState === state) {
+  const handleQueueToggle = (): void => {
+    const nextQueue = toggleTurnQueue(state, turnQueue);
+    if (nextQueue === turnQueue) {
       return;
     }
-    state = nextState;
-    context.audio.playTurn();
-    context.audio.vibrate(8);
-    if (prevStatus !== state.status) {
-      lastFrameMs = performance.now();
+    turnQueue = nextQueue;
+    context.audio.vibrate(6);
+    syncUi();
+  };
+
+  const applyDirectionInput = (dir: Direction): void => {
+    const prevStatus = state.status;
+    const prevTurnQueue = turnQueue;
+    const result = applyDirectionWithQueue(state, turnQueue, dir);
+    state = result.state;
+    turnQueue = result.turnQueue;
+
+    if (result.outcome === 'ignored') {
+      return;
+    }
+
+    if (result.outcome === 'staged') {
+      context.audio.vibrate(6);
+    } else if (result.outcome === 'turned') {
+      context.audio.playTurn();
+      context.audio.vibrate(8);
+      if (prevStatus !== state.status) {
+        lastFrameMs = performance.now();
+      }
+    }
+
+    if (prevStatus !== state.status || prevTurnQueue !== turnQueue) {
       syncUi();
     }
   };
@@ -336,6 +452,15 @@ export function mountSnakeGame(
     }
 
     if (e.repeat) {
+      if (key === 'Enter' && e.target === queueBtn) {
+        e.preventDefault();
+      }
+      return;
+    }
+
+    if (key === 'q') {
+      e.preventDefault();
+      handleQueueToggle();
       return;
     }
 
@@ -453,9 +578,11 @@ export function mountSnakeGame(
             context.audio.playEat();
             context.audio.vibrate(14);
           } else if (result.outcome === 'won') {
+            turnQueue = IDLE_TURN_QUEUE;
             context.audio.playWin();
             context.audio.vibrate([20, 40, 20, 40, 40]);
           } else {
+            turnQueue = IDLE_TURN_QUEUE;
             context.audio.playGameOver();
             context.audio.vibrate([45, 35, 65]);
           }

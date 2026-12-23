@@ -213,15 +213,107 @@
   pointer-events: none;
 }
 
-.snake-dpad-btn:hover {
+.snake-dpad-btn:hover:not(:disabled) {
   background-color: var(--color-surface-hover);
 }
 
-.snake-dpad-btn:active,
-.snake-dpad-btn.is-pressed {
+.snake-dpad-btn:active:not(:disabled),
+.snake-dpad-btn.is-pressed:not(:disabled) {
   background-color: var(--color-surface-active);
   transform: translateY(2px);
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+}
+
+.snake-dpad-btn.is-staged {
+  border-color: var(--color-accent);
+  background-color: rgba(94, 196, 118, 0.14);
+  color: var(--color-accent-bright);
+}
+
+.snake-dpad-queue {
+  grid-column: 1;
+  grid-row: 1;
+  flex-direction: column;
+  gap: 3px;
+  padding: 3px 2px;
+  line-height: 1;
+}
+
+.snake-dpad-queue-idle {
+  font-family: var(--font-mono);
+  font-size: 0.92rem;
+  font-weight: 800;
+  line-height: 18px;
+  color: var(--color-text);
+}
+
+.snake-dpad-queue-slots {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 18px;
+}
+
+.snake-dpad-queue-slots[hidden] {
+  display: none;
+}
+
+.snake-dpad-queue-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 4px;
+  border: 1px dashed var(--color-border-strong);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--color-text-dim);
+}
+
+.snake-dpad-queue-slot.is-filled {
+  border-style: solid;
+  border-color: var(--color-accent);
+  background-color: rgba(94, 196, 118, 0.2);
+  color: var(--color-accent-bright);
+}
+
+.snake-dpad-queue-label {
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-text-dim);
+}
+
+.snake-dpad-queue.is-armed {
+  border-color: var(--color-accent);
+  background-color: rgba(94, 196, 118, 0.16);
+  box-shadow:
+    0 0 0 1px rgba(94, 196, 118, 0.35),
+    0 3px 0 rgba(0, 0, 0, 0.35);
+}
+
+.snake-dpad-queue.is-armed .snake-dpad-queue-label {
+  color: var(--color-accent-bright);
+}
+
+.snake-dpad-queue.is-armed:active:not(:disabled),
+.snake-dpad-queue.is-armed.is-pressed:not(:disabled) {
+  box-shadow:
+    0 0 0 1px rgba(94, 196, 118, 0.35),
+    0 1px 0 rgba(0, 0, 0, 0.35);
+}
+
+.snake-dpad-queue:disabled {
+  background-color: var(--color-surface);
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
 }
 
 .snake-dpad-up {
