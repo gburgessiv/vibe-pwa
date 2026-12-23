@@ -273,7 +273,7 @@ export function mountBrickShuffle(
 
   const hintText = el('p', 'bs-hint-text');
   hintText.append(
-    el('span', 'game-controls-mobile', 'Drag bricks to clear the coral block'),
+    el('span', 'game-controls-mobile', 'Drag bricks to clear the lilac block'),
     el(
       'span',
       'game-controls-desktop',
@@ -561,7 +561,7 @@ export function mountBrickShuffle(
       brickEl.setAttribute(
         'aria-label',
         i === 0
-          ? 'Target coral brick'
+          ? 'Target lilac brick'
           : `${block.orientation === 'h' ? 'Horizontal' : 'Vertical'} brick`,
       );
 

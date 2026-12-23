@@ -133,8 +133,8 @@
   width: min(calc(100cqw - 14px), 100cqh, 460px);
   height: min(calc(100cqw - 14px), 100cqh, 460px);
   padding: var(--pad);
-  background-color: #212924;
-  border: 2px solid #35413a;
+  background-color: #1e2422;
+  border: 2px solid #343c39;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
   touch-action: none;
@@ -150,8 +150,8 @@
   height: calc((100% - var(--pad) * 2) / 6);
   width: 12px;
   background-color: var(--color-well);
-  border-top: 2px solid var(--color-coral);
-  border-bottom: 2px solid var(--color-coral);
+  border-top: 2px solid var(--color-lilac);
+  border-bottom: 2px solid var(--color-lilac);
   border-radius: 0 5px 5px 0;
   display: flex;
   align-items: center;
@@ -162,7 +162,7 @@
 .bs-exit-notch svg {
   width: 10px;
   height: 10px;
-  color: var(--color-coral);
+  color: var(--color-lilac);
 }
 
 .bs-grid-well {
@@ -199,7 +199,7 @@
   z-index: 1;
 }
 
-/* Tactile wood & terracotta bricks (transform-only positioning for smooth drag release) */
+/* Tactile stone-taupe & lilac bricks (transform-only positioning for smooth drag release) */
 .bs-brick {
   position: absolute;
   left: 0;
@@ -251,26 +251,30 @@
   filter: brightness(1.06);
 }
 
-/* Warm original timber palette */
+/* Harmonized lilac target & warm stone-taupe blocker palette */
 .bs-brick[data-kind='target'] .bs-brick-face {
-  background: linear-gradient(180deg, #ee7c61 0%, #d45b3e 100%);
-  color: var(--color-text);
+  background: linear-gradient(
+    180deg,
+    var(--color-lilac) 0%,
+    var(--color-lilac-deep) 100%
+  );
+  color: var(--color-lilac-ink);
 }
 
 .bs-brick[data-kind='h2'] .bs-brick-face {
-  background: linear-gradient(180deg, #c9a476 0%, #a98153 100%);
+  background: linear-gradient(180deg, #bfb0a3 0%, #9b8b7e 100%);
 }
 
 .bs-brick[data-kind='h3'] .bs-brick-face {
-  background: linear-gradient(180deg, #b88b5a 0%, #92693e 100%);
+  background: linear-gradient(180deg, #a8968e 0%, #83716a 100%);
 }
 
 .bs-brick[data-kind='v2'] .bs-brick-face {
-  background: linear-gradient(180deg, #d7b788 0%, #b49263 100%);
+  background: linear-gradient(180deg, #cfc4b6 0%, #aea192 100%);
 }
 
 .bs-brick[data-kind='v3'] .bs-brick-face {
-  background: linear-gradient(180deg, #9d7652 0%, #7a583a 100%);
+  background: linear-gradient(180deg, #8e7e7a 0%, #6a5b58 100%);
 }
 
 .bs-brick-glyph {
@@ -507,8 +511,8 @@
 }
 
 .bs-picker-item.is-current {
-  border-color: var(--color-accent);
-  box-shadow: inset 0 0 0 1px var(--color-accent);
+  border-color: var(--color-lilac);
+  box-shadow: inset 0 0 0 1px var(--color-lilac);
   color: var(--color-text);
 }
 
