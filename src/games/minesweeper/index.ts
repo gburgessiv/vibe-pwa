@@ -48,7 +48,7 @@ function createMinesweeperPreview(): SVGElement {
       const val = row[c] ?? 'H';
       const x = ox + c * step;
       const y = oy + r * step;
-      const isHidden = val === 'H' || val === 'F';
+      const isFlag = val === 'F';
       svg.append(
         svgEl('rect', {
           x,
@@ -56,17 +56,17 @@ function createMinesweeperPreview(): SVGElement {
           width: size,
           height: size,
           rx: 5,
-          fill: isHidden ? '#2d3831' : '#161d19',
+          fill: isFlag ? '#42464c' : val === 'H' ? '#2d3831' : '#161d19',
         }),
       );
-      if (val === 'F') {
+      if (isFlag) {
         svg.append(
           svgEl(
             'text',
             {
               x: x + size / 2,
               y: y + size / 2 + 5,
-              fill: '#e86f52',
+              fill: '#d7b8fa',
               'font-family': 'ui-monospace, Menlo, monospace',
               'font-size': 16,
               'font-weight': 800,
