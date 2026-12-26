@@ -52,9 +52,9 @@ function createBlockFitPreview(): SVGElement {
     [3, 1, '#e86f52'],
     [3, 2, '#e86f52'],
     [3, 3, '#e86f52'],
-    [4, 2, '#b07ee8'],
-    [4, 3, '#b07ee8'],
-    [4, 4, '#b07ee8'],
+    [4, 2, '#c49cf0'],
+    [4, 3, '#c49cf0'],
+    [4, 4, '#c49cf0'],
   ];
   for (const [r, c, fill] of filled) {
     svg.append(
