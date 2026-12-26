@@ -57,8 +57,8 @@
 }
 
 .ms-mode-btn[data-mode='flag'][aria-pressed='true'] {
-  background-color: var(--color-coral);
-  color: var(--color-accent-ink);
+  background-color: var(--color-lilac);
+  color: var(--color-lilac-ink);
 }
 
 /* Stats HUD */
@@ -163,8 +163,8 @@
   display: inline-block;
   padding: 2px var(--space-2);
   border-radius: var(--radius-pill);
-  background-color: color-mix(in srgb, var(--color-accent) 18%, transparent);
-  color: var(--color-accent-bright);
+  background-color: color-mix(in srgb, var(--color-lilac) 18%, transparent);
+  color: var(--color-lilac-bright);
   font-size: 0.68rem;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -207,8 +207,8 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding: 6px;
-  background-color: #212924;
-  border: 2px solid #35413a;
+  background-color: #1e2422;
+  border: 2px solid #343c39;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
   -webkit-touch-callout: none;
@@ -246,7 +246,9 @@
 }
 
 .ms-grid:not(.is-finished)
-  .ms-cell:not(.is-revealed):not(.is-mine):not(.is-wrong-flag):hover {
+  .ms-cell:not(.is-revealed):not(.is-flagged):not(.is-mine):not(
+    .is-wrong-flag
+  ):hover {
   background-color: #36443b;
 }
 
@@ -266,8 +268,12 @@
 }
 
 .ms-cell.is-flagged {
-  background-color: #2b342d;
-  color: #f2a290;
+  background-color: color-mix(in srgb, var(--color-lilac) 14%, #2d3831);
+  color: var(--color-lilac-bright);
+}
+
+.ms-grid:not(.is-finished) .ms-cell.is-flagged:hover {
+  background-color: color-mix(in srgb, var(--color-lilac) 20%, #2d3831);
 }
 
 .ms-cell.is-mine {
@@ -299,7 +305,7 @@
 }
 
 .ms-cell[data-count='4'] {
-  color: #b896f5;
+  color: #9aa4ff;
 }
 
 .ms-cell[data-count='5'] {
