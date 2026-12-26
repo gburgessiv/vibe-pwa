@@ -60,7 +60,7 @@ export const DEFAULT_SNAKE_CONFIG: SnakeConfig = {
 // Single turns stop at 2; queueDirectionPair may append one pair when length < 2 (max 3).
 const MAX_INPUT_QUEUE = 2;
 
-const DIRECTION_DELTAS: Record<Direction, Point> = {
+export const DIRECTION_DELTAS: Record<Direction, Point> = {
   up: { x: 0, y: -1 },
   down: { x: 0, y: 1 },
   left: { x: -1, y: 0 },
@@ -198,7 +198,11 @@ export function startGame(state: SnakeState): SnakeState {
   return { ...state, status: 'playing' };
 }
 
-export function queueDirection(state: SnakeState, next: Direction): SnakeState {
+export function queueDirection(
+  state: SnakeState,
+  next: Direction,
+  allowSameAsCurrent = false,
+): SnakeState {
   if (state.status === 'ready') {
     if (isOppositeDirection(next, state.direction)) {
       return state;
@@ -206,7 +210,7 @@ export function queueDirection(state: SnakeState, next: Direction): SnakeState {
     return {
       ...state,
       direction: next,
-      inputQueue: next === state.direction ? [] : [next],
+      inputQueue: next === state.direction && !allowSameAsCurrent ? [] : [next],
       status: 'playing',
     };
   }
@@ -221,7 +225,13 @@ export function queueDirection(state: SnakeState, next: Direction): SnakeState {
 
   const reference =
     state.inputQueue[state.inputQueue.length - 1] ?? state.direction;
-  if (next === reference || isOppositeDirection(next, reference)) {
+  if (isOppositeDirection(next, reference)) {
+    return state;
+  }
+  if (
+    next === reference &&
+    !(allowSameAsCurrent && state.inputQueue.length === 0)
+  ) {
     return state;
   }
 
@@ -235,12 +245,13 @@ export function queueDirectionPair(
   state: SnakeState,
   first: Direction,
   second: Direction,
+  allowSameAsCurrent = false,
 ): SnakeState {
   if (isOppositeDirection(first, second)) {
     return state;
   }
   if (first === second) {
-    return queueDirection(state, first);
+    return queueDirection(state, first, allowSameAsCurrent);
   }
 
   if (state.status === 'ready') {
@@ -291,6 +302,7 @@ export function applyDirectionWithQueue(
   state: SnakeState,
   turnQueue: TurnQueueState,
   dir: Direction,
+  allowSameAsCurrent = false,
 ): DirectionInputResult {
   if (state.status === 'paused') {
     return { state, turnQueue, outcome: 'ignored' };
@@ -300,7 +312,7 @@ export function applyDirectionWithQueue(
   }
 
   if (turnQueue.mode === 'idle') {
-    const nextState = queueDirection(state, dir);
+    const nextState = queueDirection(state, dir, allowSameAsCurrent);
     return {
       state: nextState,
       turnQueue,
@@ -316,7 +328,12 @@ export function applyDirectionWithQueue(
     };
   }
 
-  const nextState = queueDirectionPair(state, turnQueue.first, dir);
+  const nextState = queueDirectionPair(
+    state,
+    turnQueue.first,
+    dir,
+    allowSameAsCurrent,
+  );
   return {
     state: nextState,
     turnQueue: IDLE_TURN_QUEUE,
