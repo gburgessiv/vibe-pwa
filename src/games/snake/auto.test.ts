@@ -106,8 +106,9 @@ describe('chooseAutoDirection & stepSnakeAuto', () => {
   });
 
   it('avoids 180-degree tail reversals on 2-segment snakes in food BFS and escape analysis', () => {
-    // 2-segment snake at (4,4)->(4,3) moving down, food at (3,4).
-    // Going left immediately eats (3,4) and stays safe; right would be longer if it cannot reverse.
+    // 2-segment snake at (4,4)->(4,3) moving down, food directly behind tail at (4,2).
+    // Without forbidDirectIdx, moving down to (4,5) would illegally reverse onto (4,4)
+    // to tie at pathLen=4 and win on the straight tie-breaker.
     const twoSegFood = makeState({
       cols: 6,
       rows: 6,
@@ -116,13 +117,12 @@ describe('chooseAutoDirection & stepSnakeAuto', () => {
         { x: 4, y: 3 },
       ],
       direction: 'down',
-      food: { x: 3, y: 4 },
+      food: { x: 4, y: 2 },
     });
-    expect(chooseAutoDirection(twoSegFood)).toBe('left');
+    expect(['left', 'right']).toContain(chooseAutoDirection(twoSegFood));
 
-    // 2-segment snake at (0,1) moving left with food at (0,0) and body at (1,1):
-    // Eating (0,0) grows to 3 segments (safe); non-eating up into (0,0) when food is elsewhere
-    // is still safe via (1,0), whereas on a 1-wide dead-end pocket, reversing onto snake[1] is forbidden.
+    // 2-segment snake at (0,1) moving left with body at (1,1) and no food:
+    // left hits wall, right is opposite heading, so up or down stays valid.
     const twoSegOpen = makeState({
       cols: 5,
       rows: 5,
@@ -260,6 +260,65 @@ describe('chooseAutoDirection & stepSnakeAuto', () => {
 
     const tick2 = stepSnakeAuto(tick1.state);
     expect(tick2.state.direction).toBe('up');
+  });
+
+  it('handles held straight key repeats without double-buffering and supports straight-then-turn override', () => {
+    const initial = makeState({ food: { x: 4, y: 1 } });
+    expect(chooseAutoDirection(initial)).toBe('up');
+
+    // Two presses of current heading before the tick keep a single-slot override.
+    const first = applyDirectionWithQueue(
+      initial,
+      IDLE_TURN_QUEUE,
+      'right',
+      true,
+    );
+    expect(first.outcome).toBe('turned');
+    expect(first.state.inputQueue).toEqual(['right']);
+
+    const repeatBeforeTick = applyDirectionWithQueue(
+      first.state,
+      first.turnQueue,
+      'right',
+      true,
+    );
+    expect(repeatBeforeTick.outcome).toBe('ignored');
+    expect(repeatBeforeTick.state.inputQueue).toEqual(['right']);
+
+    // Tick consumes the straight override; next repeat queues one more straight tick; releasing resumes Auto.
+    const tick1 = stepSnakeAuto(repeatBeforeTick.state);
+    expect(tick1.state.direction).toBe('right');
+    expect(tick1.state.inputQueue).toEqual([]);
+
+    const repeatAfterTick = applyDirectionWithQueue(
+      tick1.state,
+      IDLE_TURN_QUEUE,
+      'right',
+      true,
+    );
+    expect(repeatAfterTick.outcome).toBe('turned');
+    const tick2 = stepSnakeAuto(repeatAfterTick.state);
+    expect(tick2.state.direction).toBe('right');
+
+    const resumed = stepSnakeAuto(tick2.state);
+    expect(resumed.state.direction).toBe('up');
+
+    // Straight override followed by a perpendicular turn in the same tick runs both, then resumes Auto.
+    const straightThenTurn = applyDirectionWithQueue(
+      first.state,
+      first.turnQueue,
+      'down',
+      true,
+    );
+    expect(straightThenTurn.outcome).toBe('turned');
+    expect(straightThenTurn.state.inputQueue).toEqual(['right', 'down']);
+
+    const st1 = stepSnakeAuto(straightThenTurn.state);
+    expect(st1.state.direction).toBe('right');
+    const st2 = stepSnakeAuto(st1.state);
+    expect(st2.state.direction).toBe('down');
+    const st3 = stepSnakeAuto(st2.state);
+    expect(st3.state.direction).toBe('left');
   });
 
   it('executes a 2x Queue pair override across two ticks before resuming Auto on tick 3', () => {

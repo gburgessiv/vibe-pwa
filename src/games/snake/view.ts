@@ -1,6 +1,7 @@
 import './snake.css';
 
 import type { GameContext, GameHandle } from '../types';
+import { stepSnakeAuto } from './auto';
 import {
   DEFAULT_SNAKE_CONFIG,
   IDLE_TURN_QUEUE,
@@ -108,6 +109,8 @@ export function mountSnakeGame(
   let turnQueue: TurnQueueState = IDLE_TURN_QUEUE;
   let highScore = context.getHighScore();
   let newBestThisRun = false;
+  let autoEnabled = false;
+  let autoUsedThisRun = false;
   let accumulatorMs = 0;
   let lastFrameMs = performance.now();
   let rafId = 0;
@@ -130,12 +133,24 @@ export function mountSnakeGame(
   bestStat.valueEl.textContent = String(highScore);
   stats.append(scoreStat.root, bestStat.root);
 
+  const hudActions = document.createElement('div');
+  hudActions.className = 'snake-hud-actions';
+
+  const autoBtn = document.createElement('button');
+  autoBtn.type = 'button';
+  autoBtn.id = 'snake-auto-btn';
+  autoBtn.className = 'icon-btn';
+  autoBtn.textContent = 'Auto';
+  autoBtn.setAttribute('aria-label', 'Auto mode');
+  autoBtn.title = 'Toggle Auto mode (disables high score for this run)';
+
   const pauseBtn = document.createElement('button');
   pauseBtn.type = 'button';
   pauseBtn.id = 'snake-pause-btn';
   pauseBtn.className = 'icon-btn';
   pauseBtn.textContent = 'Pause';
-  hud.append(stats, pauseBtn);
+  hudActions.append(autoBtn, pauseBtn);
+  hud.append(stats, hudActions);
 
   // Board
   const boardSlot = document.createElement('div');
@@ -171,11 +186,12 @@ export function mountSnakeGame(
   overlayHint.className = 'snake-overlay-hint';
   const mobileHint = document.createElement('span');
   mobileHint.className = 'game-controls-mobile';
-  mobileHint.textContent = 'Swipe or D-pad • Tap 2× Queue for a turn pair';
+  mobileHint.textContent =
+    'Swipe or D-pad • 2× Queue • Auto (override anytime)';
   const desktopHint = document.createElement('span');
   desktopHint.className = 'game-controls-desktop';
   desktopHint.textContent =
-    'Arrows or WASD • Q to queue a pair • Space to pause';
+    'Arrows or WASD • Q queue pair • Auto (override anytime) • Space pause';
   overlayHint.append(mobileHint, desktopHint);
 
   overlay.append(
@@ -300,10 +316,15 @@ export function mountSnakeGame(
     scoreStat.valueEl.textContent = String(state.score);
     bestStat.valueEl.textContent = String(highScore);
     bestStat.valueEl.classList.toggle('is-best', newBestThisRun);
+    bestStat.root.classList.toggle('is-best-disabled', autoUsedThisRun);
+    bestStat.root.title = autoUsedThisRun
+      ? 'High score disabled after using Auto mode'
+      : '';
 
     const isPlaying = state.status === 'playing';
     const isPaused = state.status === 'paused';
     const isReady = state.status === 'ready';
+    autoBtn.setAttribute('aria-pressed', String(autoEnabled));
     pauseBtn.disabled = !isPlaying && !isPaused;
     pauseBtn.textContent = isPaused ? 'Resume' : 'Pause';
     pauseBtn.setAttribute(
@@ -348,13 +369,25 @@ export function mountSnakeGame(
     actionBtn.textContent = copy.action;
     overlayScore.textContent =
       state.status === 'ready' ? '' : `Score ${state.score}`;
-    overlayBadge.hidden =
-      !newBestThisRun ||
-      (state.status !== 'won' && state.status !== 'gameover');
+    const isEndOverlay = state.status === 'won' || state.status === 'gameover';
+    if (isEndOverlay && newBestThisRun) {
+      overlayBadge.hidden = false;
+      overlayBadge.className = 'snake-overlay-badge';
+      overlayBadge.textContent = 'New Best';
+    } else if (isEndOverlay && autoUsedThisRun) {
+      overlayBadge.hidden = false;
+      overlayBadge.className = 'snake-overlay-badge is-muted';
+      overlayBadge.textContent = 'Auto used';
+    } else {
+      overlayBadge.hidden = true;
+    }
     overlayHint.hidden = state.status !== 'ready';
   };
 
   const applyScoreReport = (): void => {
+    if (autoUsedThisRun) {
+      return;
+    }
     const report = context.reportScore(state.score);
     highScore = report.highScore;
     if (report.isNewBest) {
@@ -370,9 +403,25 @@ export function mountSnakeGame(
     turnQueue = IDLE_TURN_QUEUE;
     highScore = context.getHighScore();
     newBestThisRun = false;
+    autoUsedThisRun = autoStart && autoEnabled;
     activePointerId = null;
     accumulatorMs = 0;
     lastFrameMs = performance.now();
+    syncUi();
+  };
+
+  const handleAutoToggle = (): void => {
+    autoEnabled = !autoEnabled;
+    if (autoEnabled && state.status !== 'gameover' && state.status !== 'won') {
+      autoUsedThisRun = true;
+      newBestThisRun = false;
+      if (state.status === 'ready') {
+        state = startGame(state);
+        accumulatorMs = 0;
+        lastFrameMs = performance.now();
+      }
+    }
+    context.audio.vibrate(6);
     syncUi();
   };
 
@@ -386,10 +435,10 @@ export function mountSnakeGame(
     syncUi();
   };
 
-  const applyDirectionInput = (dir: Direction): void => {
+  const applyDirectionInput = (dir: Direction, suppressAudio = false): void => {
     const prevStatus = state.status;
     const prevTurnQueue = turnQueue;
-    const result = applyDirectionWithQueue(state, turnQueue, dir);
+    const result = applyDirectionWithQueue(state, turnQueue, dir, autoEnabled);
     state = result.state;
     turnQueue = result.turnQueue;
 
@@ -400,8 +449,10 @@ export function mountSnakeGame(
     if (result.outcome === 'staged') {
       context.audio.vibrate(6);
     } else if (result.outcome === 'turned') {
-      context.audio.playTurn();
-      context.audio.vibrate(8);
+      if (!suppressAudio) {
+        context.audio.playTurn();
+        context.audio.vibrate(8);
+      }
       if (prevStatus !== state.status) {
         lastFrameMs = performance.now();
       }
@@ -444,15 +495,19 @@ export function mountSnakeGame(
     const dir = KEY_TO_DIRECTION[key];
     if (dir) {
       e.preventDefault();
-      if (state.status === 'gameover' || state.status === 'won') {
+      if (
+        state.status === 'gameover' ||
+        state.status === 'won' ||
+        (e.repeat && turnQueue.mode !== 'idle')
+      ) {
         return;
       }
-      applyDirectionInput(dir);
+      applyDirectionInput(dir, e.repeat);
       return;
     }
 
     if (e.repeat) {
-      if (key === 'Enter' && e.target === queueBtn) {
+      if (key === 'Enter' && (e.target === queueBtn || e.target === autoBtn)) {
         e.preventDefault();
       }
       return;
@@ -569,7 +624,9 @@ export function mountSnakeGame(
       accumulatorMs += dt;
       while (state.status === 'playing' && accumulatorMs >= state.tickMs) {
         accumulatorMs -= state.tickMs;
-        const result = stepSnake(state, config);
+        const result = autoEnabled
+          ? stepSnakeAuto(state, config)
+          : stepSnake(state, config);
         state = result.state;
 
         if (result.outcome !== 'idle' && result.outcome !== 'moved') {
@@ -599,6 +656,16 @@ export function mountSnakeGame(
 
   // Wire listeners with AbortController for clean teardown.
   actionBtn.addEventListener('click', handlePrimaryAction, listenerOpts);
+  autoBtn.addEventListener(
+    'click',
+    (e: MouseEvent) => {
+      handleAutoToggle();
+      if (e.detail > 0 && document.activeElement === autoBtn) {
+        autoBtn.blur();
+      }
+    },
+    listenerOpts,
+  );
   pauseBtn.addEventListener('click', handlePauseToggle, listenerOpts);
   window.addEventListener('keydown', handleKeyDown, listenerOpts);
   window.addEventListener('blur', autoPause, listenerOpts);
