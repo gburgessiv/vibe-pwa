@@ -738,4 +738,42 @@ describe('snake engine', () => {
     expect(rejected.state).toBe(fullBacklog);
     expect(rejected.turnQueue).toEqual(IDLE_TURN_QUEUE);
   });
+
+  it('supports allowSameAsCurrent straight override only when inputQueue is empty', () => {
+    const playing = makePlayingState({ direction: 'right', inputQueue: [] });
+
+    // Default (manual mode) ignores same direction.
+    expect(queueDirection(playing, 'right')).toBe(playing);
+
+    // Auto mode straight override queues ['right'] once when inputQueue is empty.
+    const straight = queueDirection(playing, 'right', true);
+    expect(straight.inputQueue).toEqual(['right']);
+
+    // Repeating same direction while already queued does not double-fill slot 2.
+    expect(queueDirection(straight, 'right', true)).toBe(straight);
+    const turned = queueDirection(playing, 'up', true);
+    expect(queueDirection(turned, 'up', true)).toBe(turned);
+
+    // Opposite direction is still rejected.
+    expect(queueDirection(playing, 'left', true)).toBe(playing);
+
+    // Staged pair with identical straight directions honors allowSameAsCurrent.
+    const stagedStraight = applyDirectionWithQueue(
+      playing,
+      { mode: 'staged', first: 'right' },
+      'right',
+      true,
+    );
+    expect(stagedStraight.outcome).toBe('turned');
+    expect(stagedStraight.state.inputQueue).toEqual(['right']);
+    expect(
+      queueDirectionPair(playing, 'right', 'right', true).inputQueue,
+    ).toEqual(['right']);
+
+    // Ready state with allowSameAsCurrent queues straight direction for the first tick.
+    const ready = createSnakeState({ cols: 10, rows: 10 }, () => 0);
+    const started = queueDirection(ready, 'right', true);
+    expect(started.status).toBe('playing');
+    expect(started.inputQueue).toEqual(['right']);
+  });
 });

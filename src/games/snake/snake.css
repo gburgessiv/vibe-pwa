@@ -58,6 +58,52 @@
   color: var(--color-lilac-bright);
 }
 
+.snake-stat.is-best-disabled {
+  opacity: 0.55;
+}
+
+.snake-stat.is-best-disabled .snake-stat-value {
+  text-decoration: line-through;
+  color: var(--color-text-muted);
+}
+
+.snake-hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.snake-hud .icon-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.snake-hud .icon-btn:disabled:hover,
+.snake-hud .icon-btn:disabled:active {
+  background-color: var(--color-surface);
+  border-color: var(--color-border);
+  transform: none;
+}
+
+.snake-hud .icon-btn[aria-pressed='true'] {
+  border-color: var(--color-lilac);
+  background-color: color-mix(
+    in srgb,
+    var(--color-lilac) 16%,
+    var(--color-surface)
+  );
+  color: var(--color-lilac-bright);
+}
+
+.snake-hud .icon-btn[aria-pressed='true']:hover {
+  background-color: color-mix(
+    in srgb,
+    var(--color-lilac) 24%,
+    var(--color-surface)
+  );
+}
+
 /* Square responsive board area */
 .snake-board-slot {
   flex: 1 1 auto;
@@ -137,6 +183,11 @@
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+.snake-overlay-badge.is-muted {
+  background-color: var(--color-border);
+  color: var(--color-text-muted);
 }
 
 .snake-overlay-badge[hidden] {
@@ -342,6 +393,23 @@
     --dpad-col: 52px;
     --dpad-row: 46px;
     --dpad-gap: 6px;
+  }
+}
+
+@media (max-width: 380px) {
+  .snake-hud,
+  .snake-stats {
+    gap: 6px;
+  }
+
+  .snake-stat {
+    min-width: 56px;
+    padding: 3px 8px;
+  }
+
+  .snake-hud .icon-btn {
+    padding: 0 var(--space-2);
+    font-size: 0.82rem;
   }
 }
 
