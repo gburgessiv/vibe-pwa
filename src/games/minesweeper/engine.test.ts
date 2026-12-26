@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../../lib/rng.ts';
 import {
+  applyCellGesture,
   chordCell,
   createClock,
   createInitialState,
@@ -10,6 +11,7 @@ import {
   pauseClock,
   readClockSeconds,
   recordBestTime,
+  resolveCellAction,
   revealCell,
   startClock,
   toggleFlag,
@@ -336,5 +338,122 @@ describe('minesweeper engine', () => {
     ]) {
       expect(recordBestTime(r3.times, 'easy', invalid).isNewBest).toBe(false);
     }
+  });
+
+  it('resolves mode-aware tap/hold gestures in dig and flag modes', () => {
+    expect(resolveCellAction('dig', 'tap')).toBe('dig');
+    expect(resolveCellAction('dig', 'hold')).toBe('flag');
+    expect(resolveCellAction('flag', 'tap')).toBe('flag');
+    expect(resolveCellAction('flag', 'hold')).toBe('dig');
+
+    const rng = createRng(1);
+    const ready = freezeState(createInitialState('easy'));
+
+    // Dig mode: hold flags/unflags in ready; tap reveals safe first click and protects flags
+    const heldFlag = applyCellGesture(ready, 1, 'dig', 'hold', rng);
+    expect(heldFlag.cells[1]?.flagged).toBe(true);
+    expect(heldFlag.status).toBe('ready');
+    expect(applyCellGesture(freezeState(heldFlag), 1, 'dig', 'tap', rng)).toBe(
+      heldFlag,
+    );
+    const heldUnflag = applyCellGesture(heldFlag, 1, 'dig', 'hold', rng);
+    expect(heldUnflag.cells[1]?.flagged).toBe(false);
+
+    const tappedDig = applyCellGesture(ready, 40, 'dig', 'tap', createRng(3));
+    expect(tappedDig.status).toBe('playing');
+    expect(tappedDig.cells[40]?.revealed).toBe(true);
+    const playingFlag = applyCellGesture(
+      freezeState(tappedDig),
+      0,
+      'dig',
+      'hold',
+      rng,
+    );
+    expect(playingFlag.cells[0]?.flagged).toBe(true);
+
+    // Flag mode: tap flags/unflags; hold digs (incl. safe first click) and protects flags
+    const tappedFlag = applyCellGesture(ready, 2, 'flag', 'tap', rng);
+    expect(tappedFlag.cells[2]?.flagged).toBe(true);
+    expect(tappedFlag.status).toBe('ready');
+    expect(
+      applyCellGesture(freezeState(tappedFlag), 2, 'flag', 'hold', rng),
+    ).toBe(tappedFlag);
+    const heldDig = applyCellGesture(ready, 40, 'flag', 'hold', createRng(3));
+    expect(heldDig.status).toBe('playing');
+    expect(heldDig.cells[40]?.revealed).toBe(true);
+    const tappedUnflag = applyCellGesture(tappedFlag, 2, 'flag', 'tap', rng);
+    expect(tappedUnflag.cells[2]?.flagged).toBe(false);
+
+    // Hold in flag mode can hit a mine while playing
+    const mineBoard = freezeState(buildCustomState(3, 3, [0, 8]));
+    const lostByHold = applyCellGesture(mineBoard, 0, 'flag', 'hold', rng);
+    expect(lostByHold.status).toBe('lost');
+    expect(lostByHold.cells[0]?.revealed).toBe(true);
+  });
+
+  it('chords revealed numbers on tap in both modes and guards zero, OOB, and terminal cells', () => {
+    const rng = createRng(1);
+    let chordBoard = buildCustomState(3, 3, [0, 8]);
+    chordBoard = revealCell(chordBoard, 3, rng);
+    chordBoard = toggleFlag(chordBoard, 0);
+    const frozenChord = freezeState(chordBoard);
+
+    // Hold on a revealed numbered cell is a no-op in both modes
+    expect(applyCellGesture(frozenChord, 3, 'dig', 'hold', rng)).toBe(
+      frozenChord,
+    );
+    expect(applyCellGesture(frozenChord, 3, 'flag', 'hold', rng)).toBe(
+      frozenChord,
+    );
+
+    // Tap chords satisfied revealed numbers in both dig and flag modes
+    const chordedInDig = applyCellGesture(frozenChord, 3, 'dig', 'tap', rng);
+    expect(chordedInDig.cells[1]?.revealed).toBe(true);
+    expect(chordedInDig.cells[4]?.revealed).toBe(true);
+    const chordedInFlag = applyCellGesture(frozenChord, 3, 'flag', 'tap', rng);
+    expect(chordedInFlag.cells[1]?.revealed).toBe(true);
+    expect(chordedInFlag.cells[4]?.revealed).toBe(true);
+
+    // Revealed 0-cell safely no-ops on tap in both modes
+    let zeroBoard = buildCustomState(3, 3, [8]);
+    zeroBoard = revealCell(zeroBoard, 0, rng);
+    const frozenZero = freezeState(zeroBoard);
+    expect(applyCellGesture(frozenZero, 0, 'dig', 'tap', rng)).toBe(frozenZero);
+    expect(applyCellGesture(frozenZero, 0, 'flag', 'tap', rng)).toBe(
+      frozenZero,
+    );
+
+    // Out-of-bounds and terminal-state guards (including tap on revealed number)
+    expect(applyCellGesture(frozenChord, -1, 'dig', 'tap', rng)).toBe(
+      frozenChord,
+    );
+    expect(applyCellGesture(frozenChord, 9, 'flag', 'hold', rng)).toBe(
+      frozenChord,
+    );
+    const lostWithNumber = freezeState(
+      buildCustomState(3, 3, [0, 8], {
+        status: 'lost',
+        cells: chordBoard.cells.map((c, i) =>
+          i === 0 ? { ...c, revealed: true } : c,
+        ),
+      }),
+    );
+    expect(applyCellGesture(lostWithNumber, 1, 'dig', 'tap', rng)).toBe(
+      lostWithNumber,
+    );
+    expect(applyCellGesture(lostWithNumber, 3, 'dig', 'tap', rng)).toBe(
+      lostWithNumber,
+    );
+    const wonBoard = freezeState(
+      buildCustomState(3, 3, [0, 8], {
+        status: 'won',
+        flagCount: 2,
+        cells: chordBoard.cells.map((c) =>
+          c.isMine ? { ...c, flagged: true } : { ...c, revealed: true },
+        ),
+      }),
+    );
+    expect(applyCellGesture(wonBoard, 3, 'flag', 'tap', rng)).toBe(wonBoard);
+    expect(applyCellGesture(wonBoard, 0, 'flag', 'hold', rng)).toBe(wonBoard);
   });
 });
