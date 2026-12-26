@@ -3,13 +3,12 @@ import './styles/main.css';
 
 import { createBackIcon, createSoundToggleButton, renderHub } from './app/hub';
 import { formatRoute, parseHash, type Route } from './app/router';
+import { mountUpdateBanner } from './app/update-banner';
 import { GAMES, getGameById } from './games/registry';
 import type { GameHandle } from './games/types';
 import { createAudioFeedback } from './lib/audio';
 import { registerPwa } from './lib/pwa';
 import { createStore } from './lib/storage';
-
-registerPwa();
 
 function requireRoot(): HTMLElement {
   const el = document.getElementById('app');
@@ -24,6 +23,20 @@ const root = requireRoot();
 const store = createStore();
 const audio = createAudioFeedback(() => store.isSoundEnabled());
 let activeHandle: GameHandle | undefined;
+let currentRouteKind: Route['kind'] = 'hub';
+
+const updateBanner = mountUpdateBanner(document.body, {
+  onApply: () => {
+    void pwa.applyUpdate();
+  },
+  onDismiss: () => {
+    pwa.dismiss(currentRouteKind);
+  },
+});
+
+const pwa = registerPwa((snapshot) => {
+  updateBanner.update(snapshot);
+});
 
 function navigate(route: Route): void {
   const target = formatRoute(route);
@@ -35,6 +48,7 @@ function navigate(route: Route): void {
 }
 
 function showHub(): void {
+  currentRouteKind = 'hub';
   renderHub(root, {
     games: GAMES,
     store,
@@ -42,6 +56,7 @@ function showHub(): void {
       navigate({ kind: 'game', gameId: id });
     },
   });
+  pwa.notifyHubVisited();
 }
 
 function renderGameShell(gameId: string): void {
@@ -54,6 +69,7 @@ function renderGameShell(gameId: string): void {
     showHub();
     return;
   }
+  currentRouteKind = 'game';
 
   const shell = document.createElement('div');
   shell.className = 'game-shell';

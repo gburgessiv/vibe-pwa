@@ -20,10 +20,16 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 #app {
   width: 100%;
-  height: 100%;
-  height: 100dvh;
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -385,4 +391,130 @@ a:focus-visible {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
+}
+
+/* PWA update banner */
+@keyframes update-banner-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.update-banner {
+  flex-shrink: 0;
+  width: 100%;
+  padding: calc(var(--safe-top) + var(--space-2))
+    calc(var(--safe-right) + var(--space-3)) var(--space-2)
+    calc(var(--safe-left) + var(--space-3));
+  background-color: var(--color-surface);
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--color-lilac) 45%, transparent);
+  animation: update-banner-in 180ms var(--ease-snappy);
+}
+
+.update-banner-inner {
+  width: 100%;
+  max-width: var(--shell-max-width);
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.update-banner:not([hidden]) + #app .game-shell {
+  padding-top: var(--space-2);
+}
+
+.update-banner:not([hidden]) + #app .hub-screen {
+  padding-top: var(--space-4);
+}
+
+.update-banner[hidden],
+.update-banner-dismiss[hidden] {
+  display: none;
+}
+
+.update-banner-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-lilac);
+  flex-shrink: 0;
+}
+
+.update-banner-text {
+  margin: 0;
+  flex: 1 1 120px;
+  min-width: 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.update-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.update-banner-apply,
+.update-banner-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch-target);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-sm);
+  font-size: 0.85rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition:
+    background-color 140ms var(--ease-snappy),
+    color 140ms var(--ease-snappy),
+    transform 100ms var(--ease-snappy);
+}
+
+.update-banner-apply {
+  background-color: var(--color-lilac);
+  color: var(--color-lilac-ink);
+}
+
+.update-banner-apply:hover:not(:disabled) {
+  background-color: var(--color-lilac-bright);
+}
+
+.update-banner-apply:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.update-banner-apply:disabled {
+  opacity: 0.72;
+  cursor: wait;
+}
+
+.update-banner-dismiss {
+  color: var(--color-text-muted);
+}
+
+.update-banner-dismiss:hover {
+  background-color: var(--color-surface-hover);
+  color: var(--color-text);
+}
+
+.update-banner-dismiss:active {
+  background-color: var(--color-surface-active);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .update-banner {
+    animation: none;
+  }
 }
