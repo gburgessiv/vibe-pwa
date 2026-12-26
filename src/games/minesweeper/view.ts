@@ -11,6 +11,7 @@ import {
   pauseClock,
   readClockSeconds,
   recordBestTime,
+  resolveCellAction,
   revealCell,
   startClock,
   toggleFlag,
@@ -19,11 +20,11 @@ import {
 import {
   DIFFICULTIES,
   type BestTimes,
+  type CellGesture,
   type Difficulty,
+  type InputMode,
   type MinesweeperState,
 } from './types.ts';
-
-type InputMode = 'dig' | 'flag';
 
 const DIFFICULTY_LABELS: Record<Difficulty, string> = {
   easy: 'Easy',
@@ -44,10 +45,6 @@ const KEY_DELTAS: Record<string, readonly [number, number]> = {
   ArrowDown: [1, 0],
   ArrowLeft: [0, -1],
   ArrowRight: [0, 1],
-  w: [-1, 0],
-  s: [1, 0],
-  a: [0, -1],
-  d: [0, 1],
 };
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -189,14 +186,16 @@ export function mountMinesweeper(
 
   const modeBar = el('div', 'ms-mode-bar');
   modeBar.setAttribute('role', 'group');
-  modeBar.setAttribute('aria-label', 'Tap mode');
+  modeBar.setAttribute('aria-label', 'Input mode');
   const digBtn = el('button', 'ms-mode-btn', 'Dig');
   digBtn.type = 'button';
   digBtn.id = 'ms-mode-dig';
+  digBtn.setAttribute('aria-keyshortcuts', 'd');
   const flagBtn = el('button', 'ms-mode-btn', 'Flag');
   flagBtn.type = 'button';
   flagBtn.id = 'ms-mode-flag';
   flagBtn.dataset['mode'] = 'flag';
+  flagBtn.setAttribute('aria-keyshortcuts', 'f');
   modeBar.append(digBtn, flagBtn);
 
   const hintText = el('p', 'ms-hint-text');
@@ -204,12 +203,12 @@ export function mountMinesweeper(
     el(
       'span',
       'game-controls-mobile',
-      'Tap to dig • Hold or Flag mode to mark • Tap number to chord',
+      'Tap: active mode • Hold: opposite • Tap number to chord',
     ),
     el(
       'span',
       'game-controls-desktop',
-      'Click dig • Right-click / F flag • Click number chord • R new',
+      'D / F switch Dig & Flag • Right-click opposite • Click number to chord • R new',
     ),
   );
 
@@ -439,13 +438,35 @@ export function mountMinesweeper(
     renderAll();
   };
 
-  const actFlag = (index: number): void => {
-    const next = toggleFlag(state, index);
-    if (next === state) return;
-    state = next;
-    context.audio.playTurn();
-    context.audio.vibrate(10);
-    renderAll();
+  const performHiddenAction = (
+    index: number,
+    gesture: CellGesture,
+    digVibrateMs: number,
+  ): void => {
+    if (resolveCellAction(mode, gesture) === 'flag') {
+      const next = toggleFlag(state, index);
+      if (next === state) return;
+      state = next;
+      context.audio.playTurn();
+      context.audio.vibrate(10);
+      renderAll();
+    } else {
+      applyMove(revealCell(state, index, rng), digVibrateMs);
+    }
+  };
+
+  const setMode = (nextMode: InputMode): void => {
+    if (mode === nextMode) return;
+    if (longPress) {
+      suppressedGesture = {
+        pointerId: longPress.pointerId,
+        index: longPress.index,
+        until: Number.POSITIVE_INFINITY,
+      };
+    }
+    cancelLongPress();
+    mode = nextMode;
+    renderHud();
   };
 
   const startGame = (
@@ -486,7 +507,6 @@ export function mountMinesweeper(
       const idx = cellIndexFromEvent(e.target);
       if (idx === null) return;
       if (isSuppressed(idx)) {
-        suppressedGesture = null;
         return;
       }
       setFocusedIndex(idx);
@@ -494,10 +514,8 @@ export function mountMinesweeper(
       if (!cell) return;
       if (cell.revealed && cell.adjacentMines > 0) {
         applyMove(chordCell(state, idx), 6);
-      } else if (mode === 'flag') {
-        actFlag(idx);
       } else {
-        applyMove(revealCell(state, idx, rng), 4);
+        performHiddenAction(idx, 'tap', 4);
       }
     },
     opts,
@@ -515,7 +533,7 @@ export function mountMinesweeper(
         return;
       }
       setFocusedIndex(idx);
-      actFlag(idx);
+      performHiddenAction(idx, 'hold', 4);
     },
     opts,
   );
@@ -547,7 +565,7 @@ export function mountMinesweeper(
           until: Number.POSITIVE_INFINITY,
         };
         setFocusedIndex(idx);
-        actFlag(idx);
+        performHiddenAction(idx, 'hold', 10);
       }, LONG_PRESS_MS);
       longPress = {
         pointerId,
@@ -602,16 +620,14 @@ export function mountMinesweeper(
   digBtn.addEventListener(
     'click',
     () => {
-      mode = 'dig';
-      renderHud();
+      setMode('dig');
     },
     opts,
   );
   flagBtn.addEventListener(
     'click',
     () => {
-      mode = 'flag';
-      renderHud();
+      setMode('flag');
     },
     opts,
   );
@@ -631,7 +647,7 @@ export function mountMinesweeper(
     opts,
   );
 
-  // Desktop keyboard navigation (F and arrows scoped to grid or document.body)
+  // Desktop keyboard shortcuts (R/D/F outside text inputs/modifiers; Arrows scoped to grid or body)
   window.addEventListener(
     'keydown',
     (e: KeyboardEvent) => {
@@ -645,16 +661,22 @@ export function mountMinesweeper(
         return;
       }
 
+      if (key === 'd' && !e.repeat) {
+        e.preventDefault();
+        setMode('dig');
+        return;
+      }
+
+      if (key === 'f' && !e.repeat) {
+        e.preventDefault();
+        setMode('flag');
+        return;
+      }
+
       const inGridOrBody =
         e.target === document.body ||
         (e.target instanceof Node && gridEl.contains(e.target));
       if (!inGridOrBody) return;
-
-      if (key === 'f' && !e.repeat) {
-        e.preventDefault();
-        actFlag(focusedIndex);
-        return;
-      }
 
       const delta = KEY_DELTAS[key];
       if (delta) {
