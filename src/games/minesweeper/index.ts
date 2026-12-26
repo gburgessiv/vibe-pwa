@@ -105,7 +105,7 @@ export const minesweeperGame: GameModule = {
   tagline: 'Sweep the grid with safe first clicks, flags, and chord reveals.',
   controlsSummary: {
     mobile: 'Tap: active mode • Hold: opposite • Tap number chord',
-    desktop: 'D / F switch Dig & Flag • Right-click opposite • R new',
+    desktop: 'D / F switch Dig & Flag • Right-click opposite • H hint • R new',
   },
   accentColor: '#6CB6FF',
   createPreview: createMinesweeperPreview,
