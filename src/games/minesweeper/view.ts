@@ -17,6 +17,7 @@ import {
   toggleFlag,
   type ElapsedClock,
 } from './engine.ts';
+import { findSafeHints } from './hint.ts';
 import {
   DIFFICULTIES,
   type BestTimes,
@@ -105,6 +106,9 @@ export function mountMinesweeper(
   let focusedIndex = 0;
   let clock: ElapsedClock = createClock();
   let isNewBestTime = false;
+  let hintUsed = false;
+  let hintCells = new Set<number>();
+  let hintNotice: string | null = null;
   let timerId: number | null = null;
   let longPress: LongPressSession | null = null;
   let suppressedGesture: SuppressedGesture | null = null;
@@ -159,10 +163,18 @@ export function mountMinesweeper(
 
   stats.append(minesBox, timeBox, bestBox);
 
+  const hudActions = el('div', 'ms-hud-actions');
+  const hintBtn = el('button', 'icon-btn', 'Hint');
+  hintBtn.type = 'button';
+  hintBtn.id = 'ms-hint-btn';
+  hintBtn.setAttribute('aria-keyshortcuts', 'h');
+  hintBtn.title = 'Highlight logically safe tiles (disables best time)';
+
   const newBtn = el('button', 'icon-btn', 'New');
   newBtn.type = 'button';
   newBtn.id = 'ms-new-btn';
-  hud.append(stats, newBtn);
+  hudActions.append(hintBtn, newBtn);
+  hud.append(stats, hudActions);
 
   const banner = el('div', 'ms-banner');
   banner.hidden = true;
@@ -208,7 +220,7 @@ export function mountMinesweeper(
     el(
       'span',
       'game-controls-desktop',
-      'D / F switch Dig & Flag • Right-click opposite • Click number to chord • R new',
+      'D / F Dig & Flag • Right-click opposite • Click number to chord • H hint • R new',
     ),
   );
 
@@ -345,13 +357,16 @@ export function mountMinesweeper(
         btn.classList.add('is-wrong-flag');
         btn.textContent = '⚑';
         btn.setAttribute('aria-label', `Row ${row}, column ${col}, wrong flag`);
-      } else if (cell.flagged) {
-        btn.classList.add('is-flagged');
-        btn.textContent = '⚑';
-        btn.setAttribute('aria-label', `Row ${row}, column ${col}, flagged`);
       } else {
-        btn.textContent = '';
-        btn.setAttribute('aria-label', `Row ${row}, column ${col}, hidden`);
+        const hinted = !finished && hintCells.has(i);
+        btn.classList.toggle('is-flagged', cell.flagged);
+        btn.classList.toggle('is-hint-safe', hinted);
+        btn.textContent = cell.flagged ? '⚑' : '';
+        const label = cell.flagged ? 'flagged' : 'hidden';
+        btn.setAttribute(
+          'aria-label',
+          `Row ${row}, column ${col}, ${label}${hinted ? ', safe hint' : ''}`,
+        );
       }
 
       if (finished) {
@@ -371,6 +386,11 @@ export function mountMinesweeper(
     timeValue.textContent = `${clock.elapsedSec}s`;
     const best = bestTimes[difficulty];
     bestValue.textContent = best !== undefined ? `${best}s` : '--';
+    bestBox.classList.toggle('is-hint-disabled', hintUsed);
+    bestBox.title = hintUsed ? 'Best time disabled after using a hint' : '';
+
+    hintBtn.disabled = state.status !== 'playing';
+    hintBtn.classList.toggle('is-active', hintCells.size > 0);
 
     digBtn.setAttribute('aria-pressed', String(mode === 'dig'));
     flagBtn.setAttribute('aria-pressed', String(mode === 'flag'));
@@ -379,12 +399,30 @@ export function mountMinesweeper(
       banner.hidden = false;
       banner.className = 'ms-banner is-won';
       bannerText.textContent = `Cleared in ${clock.elapsedSec}s!`;
-      bannerBadge.hidden = !isNewBestTime;
+      playAgainBtn.hidden = false;
+      if (isNewBestTime) {
+        bannerBadge.hidden = false;
+        bannerBadge.className = 'ms-banner-badge';
+        bannerBadge.textContent = 'New Best';
+      } else if (hintUsed) {
+        bannerBadge.hidden = false;
+        bannerBadge.className = 'ms-banner-badge is-muted';
+        bannerBadge.textContent = 'Hint used';
+      } else {
+        bannerBadge.hidden = true;
+      }
     } else if (state.status === 'lost') {
       banner.hidden = false;
       banner.className = 'ms-banner is-lost';
       bannerText.textContent = 'Hit a mine!';
       bannerBadge.hidden = true;
+      playAgainBtn.hidden = false;
+    } else if (hintNotice !== null) {
+      banner.hidden = false;
+      banner.className = 'ms-banner is-hint';
+      bannerText.textContent = hintNotice;
+      bannerBadge.hidden = true;
+      playAgainBtn.hidden = true;
     } else {
       banner.hidden = true;
     }
@@ -404,15 +442,21 @@ export function mountMinesweeper(
       }
       clock = finalizeWinClock(clock, Date.now());
       const winTime = clock.elapsedSec;
-      const bestResult = recordBestTime(bestTimes, difficulty, winTime);
-      bestTimes = bestResult.times;
-      isNewBestTime = bestResult.isNewBest;
-      if (bestResult.isNewBest) {
-        context.setData(BEST_TIMES_KEY, JSON.stringify(bestTimes));
+      if (hintUsed) {
+        isNewBestTime = false;
+      } else {
+        const bestResult = recordBestTime(bestTimes, difficulty, winTime);
+        bestTimes = bestResult.times;
+        isNewBestTime = bestResult.isNewBest;
+        if (bestResult.isNewBest) {
+          context.setData(BEST_TIMES_KEY, JSON.stringify(bestTimes));
+        }
       }
       wins += 1;
       context.reportScore(wins);
-      statusAnnouncer.textContent = `Cleared ${difficulty} in ${winTime} seconds!`;
+      statusAnnouncer.textContent = hintUsed
+        ? `Cleared ${difficulty} in ${winTime} seconds. Best time not recorded because a hint was used.`
+        : `Cleared ${difficulty} in ${winTime} seconds!`;
       context.audio.playWin();
       context.audio.vibrate([18, 35, 22]);
     } else if (state.status === 'lost') {
@@ -429,6 +473,9 @@ export function mountMinesweeper(
     if (next === state) return;
     const prevStatus = state.status;
     const prevRevealed = state.revealedCount;
+    hintCells.clear();
+    hintNotice = null;
+    statusAnnouncer.textContent = '';
     state = next;
     handleTransition(prevStatus);
     if (state.status === 'playing' && state.revealedCount > prevRevealed) {
@@ -455,8 +502,7 @@ export function mountMinesweeper(
     }
   };
 
-  const setMode = (nextMode: InputMode): void => {
-    if (mode === nextMode) return;
+  const abortLongPress = (): void => {
     if (longPress) {
       suppressedGesture = {
         pointerId: longPress.pointerId,
@@ -465,8 +511,32 @@ export function mountMinesweeper(
       };
     }
     cancelLongPress();
+  };
+
+  const setMode = (nextMode: InputMode): void => {
+    if (mode === nextMode) return;
+    abortLongPress();
     mode = nextMode;
     renderHud();
+  };
+
+  const requestHint = (): void => {
+    if (state.status !== 'playing') return;
+    abortLongPress();
+    hintUsed = true;
+    const safe = findSafeHints(state);
+    hintCells = new Set(safe);
+    const summary =
+      safe.length > 0
+        ? `${safe.length} ${safe.length === 1 ? 'safe tile' : 'safe tiles'} highlighted.`
+        : 'No obvious safe tiles found.';
+    hintNotice = safe.length > 0 ? null : summary;
+    if (safe.length > 0) {
+      context.audio.playTurn();
+      context.audio.vibrate(8);
+    }
+    statusAnnouncer.textContent = `${summary} Best time disabled for this game.`;
+    renderAll();
   };
 
   const startGame = (
@@ -481,6 +551,9 @@ export function mountMinesweeper(
     focusedIndex = 0;
     clock = createClock();
     isNewBestTime = false;
+    hintUsed = false;
+    hintCells.clear();
+    hintNotice = null;
     statusAnnouncer.textContent = '';
     buildGrid();
     renderAll();
@@ -631,6 +704,7 @@ export function mountMinesweeper(
     },
     opts,
   );
+  hintBtn.addEventListener('click', requestHint, opts);
   newBtn.addEventListener(
     'click',
     () => {
@@ -647,7 +721,7 @@ export function mountMinesweeper(
     opts,
   );
 
-  // Desktop keyboard shortcuts (R/D/F outside text inputs/modifiers; Arrows scoped to grid or body)
+  // Desktop keyboard shortcuts (R/D/F/H outside text inputs/modifiers; Arrows scoped to grid or body)
   window.addEventListener(
     'keydown',
     (e: KeyboardEvent) => {
@@ -655,22 +729,22 @@ export function mountMinesweeper(
       if (isTextInput(e.target)) return;
 
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      if (key === 'r' && !e.repeat) {
-        e.preventDefault();
-        startGame(difficulty, gridEl.contains(e.target as Node | null));
-        return;
-      }
-
-      if (key === 'd' && !e.repeat) {
-        e.preventDefault();
-        setMode('dig');
-        return;
-      }
-
-      if (key === 'f' && !e.repeat) {
-        e.preventDefault();
-        setMode('flag');
-        return;
+      if (!e.repeat) {
+        if (key === 'r') {
+          e.preventDefault();
+          startGame(difficulty, gridEl.contains(e.target as Node | null));
+          return;
+        }
+        if (key === 'd' || key === 'f') {
+          e.preventDefault();
+          setMode(key === 'd' ? 'dig' : 'flag');
+          return;
+        }
+        if (key === 'h') {
+          e.preventDefault();
+          requestHint();
+          return;
+        }
       }
 
       const inGridOrBody =
