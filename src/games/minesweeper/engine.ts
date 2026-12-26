@@ -4,7 +4,9 @@ import {
   PRESETS,
   type BestTimes,
   type Cell,
+  type CellGesture,
   type Difficulty,
+  type InputMode,
   type MinesweeperState,
 } from './types.ts';
 
@@ -341,6 +343,31 @@ export function chordCell(
   }
 
   return completeReveal(state, cells, hiddenUnflagged);
+}
+
+export function resolveCellAction(
+  mode: InputMode,
+  gesture: CellGesture,
+): InputMode {
+  return gesture === 'tap' ? mode : mode === 'dig' ? 'flag' : 'dig';
+}
+
+export function applyCellGesture(
+  state: MinesweeperState,
+  index: number,
+  mode: InputMode,
+  gesture: CellGesture,
+  rng: SeededRng,
+): MinesweeperState {
+  if (gesture === 'tap' && isValidIndex(state, index)) {
+    const cell = state.cells[index];
+    if (cell?.revealed && cell.adjacentMines > 0) {
+      return chordCell(state, index);
+    }
+  }
+  return resolveCellAction(mode, gesture) === 'flag'
+    ? toggleFlag(state, index)
+    : revealCell(state, index, rng);
 }
 
 export function parseBestTimes(raw: string | null): BestTimes {

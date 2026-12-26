@@ -1,5 +1,7 @@
 export type Difficulty = 'easy' | 'medium' | 'hard';
 export type GameStatus = 'ready' | 'playing' | 'won' | 'lost';
+export type InputMode = 'dig' | 'flag';
+export type CellGesture = 'tap' | 'hold';
 
 export interface DifficultyPreset {
   readonly rows: number;
