@@ -9,7 +9,7 @@ import {
 import { createRng, randomSeed } from '../../lib/rng.ts';
 import type { GameContext, GameHandle } from '../types.ts';
 import {
-  chordCell,
+  applyCellGesture,
   createClock,
   createInitialState,
   finalizeWinClock,
@@ -17,10 +17,7 @@ import {
   pauseClock,
   readClockSeconds,
   recordBestTime,
-  resolveCellAction,
-  revealCell,
   startClock,
-  toggleFlag,
   type ElapsedClock,
 } from './engine.ts';
 import { findSafeHints } from './hint.ts';
@@ -42,10 +39,6 @@ const BEST_TIMES_KEY = 'best-times';
 const LONG_PRESS_MS = 380;
 const LONG_PRESS_MOVE_PX = 10;
 const SUPPRESS_WINDOW_MS = 500;
-const MIN_CELL_PX = 28;
-const MAX_CELL_PX = 44;
-const WELL_CHROME_PX = 20;
-const CELL_GAP_PX = 2;
 
 const KEY_DELTAS: Record<string, readonly [number, number]> = {
   ArrowUp: [-1, 0],
@@ -246,21 +239,9 @@ export function mountMinesweeper(
     }
   };
 
-  const updateCellSize = (): void => {
-    const availW = Math.max(0, boardSlot.clientWidth - WELL_CHROME_PX);
-    const availH = Math.max(0, boardSlot.clientHeight - WELL_CHROME_PX);
-    if (availW === 0 || availH === 0) return;
-    const fitW = (availW - (state.cols - 1) * CELL_GAP_PX) / state.cols;
-    const fitH = (availH - (state.rows - 1) * CELL_GAP_PX) / state.rows;
-    const size = Math.max(
-      MIN_CELL_PX,
-      Math.min(MAX_CELL_PX, Math.floor(Math.min(fitW, fitH))),
-    );
-    gridEl.style.setProperty('--ms-cell-size', `${size}px`);
-  };
-
   const buildGrid = (): void => {
-    gridEl.style.gridTemplateColumns = `repeat(${state.cols}, var(--ms-cell-size, 32px))`;
+    gridEl.style.setProperty('--ms-cols', String(state.cols));
+    gridEl.style.setProperty('--ms-rows', String(state.rows));
     gridEl.setAttribute(
       'aria-label',
       `Minesweeper ${state.rows} by ${state.cols} board`,
@@ -277,7 +258,6 @@ export function mountMinesweeper(
       fragment.append(btn);
     }
     gridEl.replaceChildren(fragment);
-    updateCellSize();
   };
 
   const renderCells = (): void => {
@@ -432,37 +412,32 @@ export function mountMinesweeper(
     }
   };
 
-  const applyMove = (next: MinesweeperState, vibrateMs: number): void => {
-    if (next === state) return;
-    const prevStatus = state.status;
-    const prevRevealed = state.revealedCount;
-    hintCells.clear();
-    hintNotice = null;
-    statusAnnouncer.textContent = '';
-    state = next;
-    handleTransition(prevStatus);
-    if (state.status === 'playing' && state.revealedCount > prevRevealed) {
-      context.audio.playTurn();
-      context.audio.vibrate(vibrateMs);
-    }
-    renderAll();
-  };
-
-  const performHiddenAction = (
+  const performGesture = (
     index: number,
     gesture: CellGesture,
     digVibrateMs: number,
   ): void => {
-    if (resolveCellAction(mode, gesture) === 'flag') {
-      const next = toggleFlag(state, index);
-      if (next === state) return;
-      state = next;
+    const next = applyCellGesture(state, index, mode, gesture, rng);
+    if (next === state) return;
+    const prevStatus = state.status;
+    const prevRevealed = state.revealedCount;
+    const isFlagOnly =
+      next.status === prevStatus && next.revealedCount === prevRevealed;
+    state = next;
+    if (isFlagOnly) {
       context.audio.playTurn();
       context.audio.vibrate(10);
-      renderAll();
     } else {
-      applyMove(revealCell(state, index, rng), digVibrateMs);
+      hintCells.clear();
+      hintNotice = null;
+      statusAnnouncer.textContent = '';
+      handleTransition(prevStatus);
+      if (state.status === 'playing' && state.revealedCount > prevRevealed) {
+        context.audio.playTurn();
+        context.audio.vibrate(digVibrateMs);
+      }
     }
+    renderAll();
   };
 
   const abortLongPress = (): void => {
@@ -541,18 +516,10 @@ export function mountMinesweeper(
     'click',
     (e: MouseEvent) => {
       const idx = cellIndexFromEvent(e.target);
-      if (idx === null) return;
-      if (isSuppressed(idx)) {
-        return;
-      }
+      if (idx === null || isSuppressed(idx)) return;
       setFocusedIndex(idx);
-      const cell = state.cells[idx];
-      if (!cell) return;
-      if (cell.revealed && cell.adjacentMines > 0) {
-        applyMove(chordCell(state, idx), 6);
-      } else {
-        performHiddenAction(idx, 'tap', 4);
-      }
+      const isChord = Boolean(state.cells[idx]?.revealed);
+      performGesture(idx, 'tap', isChord ? 6 : 4);
     },
     opts,
   );
@@ -565,11 +532,9 @@ export function mountMinesweeper(
       e.preventDefault();
       cancelLongPress();
       // Android Chrome fires contextmenu shortly after our 380ms touch long-press.
-      if (isSuppressed(idx)) {
-        return;
-      }
+      if (isSuppressed(idx)) return;
       setFocusedIndex(idx);
-      performHiddenAction(idx, 'hold', 4);
+      performGesture(idx, 'hold', 4);
     },
     opts,
   );
@@ -601,7 +566,7 @@ export function mountMinesweeper(
           until: Number.POSITIVE_INFINITY,
         };
         setFocusedIndex(idx);
-        performHiddenAction(idx, 'hold', 10);
+        performGesture(idx, 'hold', 10);
       }, LONG_PRESS_MS);
       longPress = {
         pointerId,
@@ -728,9 +693,6 @@ export function mountMinesweeper(
     opts,
   );
 
-  const resizeObserver = new ResizeObserver(updateCellSize);
-  resizeObserver.observe(boardSlot);
-
   buildGrid();
   renderAll();
 
@@ -738,7 +700,6 @@ export function mountMinesweeper(
     unmount(): void {
       stopTimer();
       cancelLongPress();
-      resizeObserver.disconnect();
       abortController.abort();
     },
   };

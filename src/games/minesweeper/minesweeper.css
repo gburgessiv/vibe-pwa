@@ -125,23 +125,39 @@
 }
 
 .ms-grid {
+  --ms-gap: 2px;
+  /* 20px = .ms-board-well (6px padding + 2px border) * 2 + .ms-grid (2px padding) * 2 */
+  --ms-fit-w: calc(
+    (100cqw - 20px - (var(--ms-cols, 9) - 1) * var(--ms-gap)) /
+      var(--ms-cols, 9)
+  );
+  --ms-fit-h: calc(
+    (100cqh - 20px - (var(--ms-rows, 9) - 1) * var(--ms-gap)) /
+      var(--ms-rows, 9)
+  );
+  --ms-cell-size: clamp(
+    28px,
+    round(down, min(var(--ms-fit-w), var(--ms-fit-h)), 1px),
+    44px
+  );
   width: max-content;
   display: grid;
-  gap: 2px;
+  grid-template-columns: repeat(var(--ms-cols, 9), var(--ms-cell-size));
+  gap: var(--ms-gap);
   background-color: var(--color-well);
   padding: 2px;
   border-radius: var(--radius-sm);
 }
 
 .ms-cell {
-  width: var(--ms-cell-size, 32px);
-  height: var(--ms-cell-size, 32px);
+  width: var(--ms-cell-size);
+  height: var(--ms-cell-size);
   border-radius: 5px;
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-mono);
-  font-size: calc(var(--ms-cell-size, 32px) * 0.54);
+  font-size: calc(var(--ms-cell-size) * 0.54);
   font-weight: 800;
   line-height: 1;
   background-color: #2d3831;
