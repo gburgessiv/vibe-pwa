@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SNAKE_CONFIG,
   IDLE_TURN_QUEUE,
+  SNAKE_SPEED_MULTIPLIERS,
   applyDirectionWithQueue,
+  computeEffectiveTickMs,
   computeTickMs,
   createSnakeState,
   isOppositeDirection,
@@ -775,5 +777,23 @@ describe('snake engine', () => {
     const started = queueDirection(ready, 'right', true);
     expect(started.status).toBe('playing');
     expect(started.inputQueue).toEqual(['right']);
+  });
+
+  it('scales tick interval cleanly across 1x/2x/5x/10x speed multipliers with a safe floor', () => {
+    expect(SNAKE_SPEED_MULTIPLIERS).toEqual([1, 2, 5, 10]);
+
+    expect(computeEffectiveTickMs(150)).toBe(150);
+    expect(computeEffectiveTickMs(150, 1)).toBe(150);
+    expect(computeEffectiveTickMs(150, 2)).toBe(75);
+    expect(computeEffectiveTickMs(150, 5)).toBe(30);
+    expect(computeEffectiveTickMs(150, 10)).toBe(15);
+    expect(computeEffectiveTickMs(75, 10)).toBe(7.5);
+
+    // Non-positive, tiny, or non-finite tickMs clamp safely to at least 1ms.
+    expect(computeEffectiveTickMs(5, 10)).toBe(1);
+    expect(computeEffectiveTickMs(0, 10)).toBe(1);
+    expect(computeEffectiveTickMs(-50, 2)).toBe(1);
+    expect(computeEffectiveTickMs(Number.NaN, 5)).toBe(1);
+    expect(computeEffectiveTickMs(Number.POSITIVE_INFINITY, 10)).toBe(1);
   });
 });
