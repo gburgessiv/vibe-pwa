@@ -20,8 +20,6 @@ export interface PwaUpdaterDeps {
   triggerSkipWaiting: () => Promise<void>;
   reload: () => void;
   isOnline?: () => boolean;
-  now?: () => number;
-  scheduleTimeout?: (fn: () => void, ms: number) => () => void;
   minCheckIntervalMs?: number;
   applyTimeoutMs?: number;
 }
@@ -38,28 +36,18 @@ export interface PwaUpdater {
   dispose(): void;
 }
 
-function defaultScheduleTimeout(fn: () => void, ms: number): () => void {
-  const id = globalThis.setTimeout(fn, ms);
-  return () => {
-    globalThis.clearTimeout(id);
-  };
-}
-
 export function createPwaUpdater(
   deps: PwaUpdaterDeps,
   onChange: (snapshot: PwaUpdateSnapshot) => void,
 ): PwaUpdater {
   const isOnline = deps.isOnline ?? (() => true);
-  const now = deps.now ?? Date.now;
-  const scheduleTimeout = deps.scheduleTimeout ?? defaultScheduleTimeout;
   const minCheckIntervalMs =
     deps.minCheckIntervalMs ?? DEFAULT_MIN_UPDATE_CHECK_MS;
   const applyTimeoutMs = deps.applyTimeoutMs ?? DEFAULT_APPLY_TIMEOUT_MS;
 
   let phase: PwaUpdatePhase = 'idle';
   let visible = false;
-  let emittedPhase: PwaUpdatePhase = 'idle';
-  let emittedVisible = false;
+  let lastEmitted: PwaUpdateSnapshot = { phase: 'idle', visible: false };
   let dismissedInGame = false;
   let controllerChanged = false;
   let reloaded = false;
@@ -68,21 +56,24 @@ export function createPwaUpdater(
   let activeAttempt = 0;
   let lastCheckAt = Number.NEGATIVE_INFINITY;
   let registration: PwaRegistrationLike | undefined;
-  let cancelApplyTimer: (() => void) | undefined;
+  let applyTimerId: ReturnType<typeof globalThis.setTimeout> | undefined;
 
   const emit = (): void => {
-    if (disposed || (phase === emittedPhase && visible === emittedVisible)) {
+    if (
+      disposed ||
+      (phase === lastEmitted.phase && visible === lastEmitted.visible)
+    ) {
       return;
     }
-    emittedPhase = phase;
-    emittedVisible = visible;
-    onChange({ phase, visible });
+    lastEmitted = { phase, visible };
+    onChange(lastEmitted);
   };
 
   const clearApplyTimer = (): void => {
-    const cancel = cancelApplyTimer;
-    cancelApplyTimer = undefined;
-    cancel?.();
+    if (applyTimerId !== undefined) {
+      globalThis.clearTimeout(applyTimerId);
+      applyTimerId = undefined;
+    }
   };
 
   const reloadOnce = (): void => {
@@ -101,25 +92,24 @@ export function createPwaUpdater(
     emit();
   };
 
-  const transitionToError = (attempt: number): void => {
-    if (
-      disposed ||
-      reloaded ||
-      phase !== 'updating' ||
-      attempt !== activeAttempt
-    ) {
-      return;
-    }
-    phase = 'error';
-    visible = true;
-    emit();
-  };
+  const isActionablePhase = (): boolean =>
+    phase === 'available' || phase === 'error';
+
+  const isAttemptActive = (attempt: number): boolean =>
+    !disposed && !reloaded && phase === 'updating' && attempt === activeAttempt;
 
   const isWaitingGone = (): boolean =>
     controllerChanged || (registration !== undefined && !registration.waiting);
 
-  const isAttemptActive = (attempt: number): boolean =>
-    !disposed && !reloaded && phase === 'updating' && attempt === activeAttempt;
+  const transitionToError = (attempt: number): void => {
+    if (!isAttemptActive(attempt)) {
+      return;
+    }
+    clearApplyTimer();
+    phase = 'error';
+    visible = true;
+    emit();
+  };
 
   return {
     getSnapshot(): PwaUpdateSnapshot {
@@ -129,7 +119,7 @@ export function createPwaUpdater(
     setRegistration(nextRegistration: PwaRegistrationLike | undefined): void {
       registration = nextRegistration;
       if (nextRegistration !== undefined) {
-        lastCheckAt = now();
+        lastCheckAt = Date.now();
       }
     },
 
@@ -159,7 +149,7 @@ export function createPwaUpdater(
     },
 
     async applyUpdate(): Promise<void> {
-      if (disposed || (phase !== 'available' && phase !== 'error')) {
+      if (disposed || !isActionablePhase()) {
         return;
       }
       if (isWaitingGone()) {
@@ -178,10 +168,8 @@ export function createPwaUpdater(
         return;
       }
 
-      const timer = { fired: false };
-      const cancel = scheduleTimeout(() => {
-        timer.fired = true;
-        cancelApplyTimer = undefined;
+      applyTimerId = globalThis.setTimeout(() => {
+        applyTimerId = undefined;
         if (!isAttemptActive(attempt)) {
           return;
         }
@@ -192,30 +180,15 @@ export function createPwaUpdater(
         }
       }, applyTimeoutMs);
 
-      if (timer.fired || !isAttemptActive(attempt)) {
-        if (!timer.fired) {
-          cancel();
-        }
-        return;
-      }
-      cancelApplyTimer = cancel;
-
       try {
         await deps.triggerSkipWaiting();
       } catch {
-        if (attempt === activeAttempt) {
-          clearApplyTimer();
-        }
         transitionToError(attempt);
       }
     },
 
     dismiss(context: PwaDismissContext): void {
-      if (
-        disposed ||
-        !visible ||
-        (phase !== 'available' && phase !== 'error')
-      ) {
+      if (disposed || !visible || !isActionablePhase()) {
         return;
       }
       visible = false;
@@ -224,11 +197,7 @@ export function createPwaUpdater(
     },
 
     notifyHubVisited(): void {
-      if (
-        disposed ||
-        !dismissedInGame ||
-        (phase !== 'available' && phase !== 'error')
-      ) {
+      if (disposed || !dismissedInGame || !isActionablePhase()) {
         return;
       }
       dismissedInGame = false;
@@ -246,7 +215,7 @@ export function createPwaUpdater(
       ) {
         return;
       }
-      const currentTime = now();
+      const currentTime = Date.now();
       if (
         !force &&
         currentTime >= lastCheckAt &&

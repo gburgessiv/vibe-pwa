@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createPwaUpdater,
   DEFAULT_APPLY_TIMEOUT_MS,
@@ -7,21 +7,12 @@ import {
   type PwaUpdateSnapshot,
 } from './pwa-updater';
 
-interface FakeTimer {
-  fn: () => void;
-  ms: number;
-  canceled: boolean;
-}
-
 interface TestHarness {
   updater: PwaUpdater;
   events: PwaUpdateSnapshot[];
-  timers: FakeTimer[];
   triggerSkipWaiting: ReturnType<typeof vi.fn<() => Promise<void>>>;
   reload: ReturnType<typeof vi.fn<() => void>>;
-  setTime: (ms: number) => void;
   setOnline: (online: boolean) => void;
-  runLatestTimer: () => void;
 }
 
 interface Deferred<T = void> {
@@ -42,14 +33,10 @@ function createDeferred<T = void>(): Deferred<T> {
 
 function createHarness(options?: {
   triggerSkipWaiting?: () => Promise<void>;
-  scheduleTimeout?: (fn: () => void, ms: number) => () => void;
   onChange?: (snapshot: PwaUpdateSnapshot) => void;
 }): TestHarness {
-  let currentTime = 1_000_000;
   let online = true;
   const events: PwaUpdateSnapshot[] = [];
-  const timers: FakeTimer[] = [];
-
   const triggerSkipWaiting = vi.fn<() => Promise<void>>(
     options?.triggerSkipWaiting ?? (() => Promise.resolve()),
   );
@@ -60,16 +47,6 @@ function createHarness(options?: {
       triggerSkipWaiting,
       reload,
       isOnline: () => online,
-      now: () => currentTime,
-      scheduleTimeout:
-        options?.scheduleTimeout ??
-        ((fn, ms) => {
-          const timer: FakeTimer = { fn, ms, canceled: false };
-          timers.push(timer);
-          return () => {
-            timer.canceled = true;
-          };
-        }),
     },
     (snapshot) => {
       events.push(snapshot);
@@ -80,20 +57,10 @@ function createHarness(options?: {
   return {
     updater,
     events,
-    timers,
     triggerSkipWaiting,
     reload,
-    setTime: (ms) => {
-      currentTime = ms;
-    },
     setOnline: (value) => {
       online = value;
-    },
-    runLatestTimer: () => {
-      const latest = timers.at(-1);
-      if (latest && !latest.canceled) {
-        latest.fn();
-      }
     },
   };
 }
@@ -117,6 +84,15 @@ function createFakeRegistration(overrides?: {
 }
 
 describe('createPwaUpdater', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('starts idle and hidden, then surfaces available on update notice', () => {
     const h = createHarness();
     expect(h.updater.getSnapshot()).toEqual({ phase: 'idle', visible: false });
@@ -138,7 +114,7 @@ describe('createPwaUpdater', () => {
     await h.updater.applyUpdate();
     expect(h.triggerSkipWaiting).not.toHaveBeenCalled();
     expect(h.reload).not.toHaveBeenCalled();
-    expect(h.timers).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
     expect(h.events).toEqual([]);
   });
 
@@ -158,8 +134,14 @@ describe('createPwaUpdater', () => {
       visible: true,
     });
     expect(h.triggerSkipWaiting).toHaveBeenCalledTimes(1);
-    expect(h.timers).toHaveLength(1);
-    expect(h.timers[0]?.ms).toBe(DEFAULT_APPLY_TIMEOUT_MS);
+    expect(vi.getTimerCount()).toBe(1);
+
+    // Timeout has not fired before DEFAULT_APPLY_TIMEOUT_MS.
+    vi.advanceTimersByTime(DEFAULT_APPLY_TIMEOUT_MS - 1);
+    expect(h.updater.getSnapshot()).toEqual({
+      phase: 'updating',
+      visible: true,
+    });
 
     h.updater.notifyUpdateAvailable();
     expect(h.updater.getSnapshot()).toEqual({
@@ -170,7 +152,7 @@ describe('createPwaUpdater', () => {
     h.updater.notifyControllerChanged();
     h.updater.notifyControllerChanged();
 
-    expect(h.timers[0]?.canceled).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
     expect(h.reload).toHaveBeenCalledTimes(1);
     expect(h.events).toEqual([
       { phase: 'available', visible: true },
@@ -191,43 +173,24 @@ describe('createPwaUpdater', () => {
     await h.updater.applyUpdate();
 
     expect(h.reload).toHaveBeenCalledTimes(1);
-    expect(h.timers[0]?.canceled).toBe(true);
-    h.runLatestTimer();
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(DEFAULT_APPLY_TIMEOUT_MS);
     expect(h.reload).toHaveBeenCalledTimes(1);
   });
 
-  it('does not leak timers or invoke triggerSkipWaiting on re-entrant dispose or sync timer fire', async () => {
-    const cancelSpy = vi.fn();
+  it('does not leak timers or invoke triggerSkipWaiting on re-entrant dispose', async () => {
     const hDispose = createHarness({
       onChange: (snapshot) => {
         if (snapshot.phase === 'updating') {
           hDispose.updater.dispose();
         }
       },
-      scheduleTimeout: () => cancelSpy,
     });
     hDispose.updater.setRegistration(createFakeRegistration({ waiting: {} }));
     hDispose.updater.notifyUpdateAvailable();
     await hDispose.updater.applyUpdate();
-    expect(cancelSpy).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
     expect(hDispose.triggerSkipWaiting).not.toHaveBeenCalled();
-
-    const syncCancelSpy = vi.fn();
-    const hSync = createHarness({
-      scheduleTimeout: (fn) => {
-        fn();
-        return syncCancelSpy;
-      },
-    });
-    hSync.updater.setRegistration(createFakeRegistration({ waiting: {} }));
-    hSync.updater.notifyUpdateAvailable();
-    await hSync.updater.applyUpdate();
-    expect(hSync.updater.getSnapshot()).toEqual({
-      phase: 'error',
-      visible: true,
-    });
-    expect(syncCancelSpy).not.toHaveBeenCalled();
-    expect(hSync.triggerSkipWaiting).not.toHaveBeenCalled();
   });
 
   it('handles multi-tab controllerchange across idle, available, error, and subsequent waiting update', async () => {
@@ -253,6 +216,7 @@ describe('createPwaUpdater', () => {
     await hFresh.updater.applyUpdate();
     expect(hFresh.triggerSkipWaiting).toHaveBeenCalledTimes(1);
     expect(hFresh.reload).not.toHaveBeenCalled();
+    hFresh.updater.dispose();
 
     // Available (dismissed) -> controllerchange stays hidden and reloads directly on apply.
     const hAvail = createHarness();
@@ -274,7 +238,7 @@ describe('createPwaUpdater', () => {
     hErr.updater.setRegistration(createFakeRegistration({ waiting: {} }));
     hErr.updater.notifyUpdateAvailable();
     await hErr.updater.applyUpdate();
-    hErr.runLatestTimer();
+    vi.advanceTimersByTime(DEFAULT_APPLY_TIMEOUT_MS);
     expect(hErr.updater.getSnapshot()).toEqual({
       phase: 'error',
       visible: true,
@@ -318,7 +282,7 @@ describe('createPwaUpdater', () => {
 
     await h.updater.applyUpdate();
     expect(h.updater.getSnapshot()).toEqual({ phase: 'error', visible: true });
-    expect(h.timers[0]?.canceled).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
     expect(h.reload).not.toHaveBeenCalled();
 
     shouldFail = false;
@@ -328,8 +292,9 @@ describe('createPwaUpdater', () => {
       visible: true,
     });
     expect(h.triggerSkipWaiting).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(1);
     h.updater.notifyControllerChanged();
-    expect(h.timers[1]?.canceled).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
     expect(h.reload).toHaveBeenCalledTimes(1);
     expect(h.events).toEqual([
       { phase: 'available', visible: true },
@@ -353,7 +318,7 @@ describe('createPwaUpdater', () => {
     h.updater.notifyUpdateAvailable();
 
     const attempt1 = h.updater.applyUpdate();
-    h.runLatestTimer();
+    vi.advanceTimersByTime(DEFAULT_APPLY_TIMEOUT_MS);
     expect(h.updater.getSnapshot()).toEqual({ phase: 'error', visible: true });
 
     // Start attempt 2 while attempt 1 is still pending, then reject attempt 1.
@@ -365,7 +330,7 @@ describe('createPwaUpdater', () => {
       phase: 'updating',
       visible: true,
     });
-    expect(h.timers[1]?.canceled).toBe(false);
+    expect(vi.getTimerCount()).toBe(1);
 
     // Reload on controllerchange, then reject attempt 2 -> must not flip to error.
     h.updater.notifyControllerChanged();
@@ -373,7 +338,7 @@ describe('createPwaUpdater', () => {
     await attempt2;
 
     expect(h.reload).toHaveBeenCalledTimes(1);
-    expect(h.timers[1]?.canceled).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
     expect(h.events).toEqual([
       { phase: 'available', visible: true },
       { phase: 'updating', visible: true },
@@ -390,7 +355,7 @@ describe('createPwaUpdater', () => {
     await hA.updater.applyUpdate();
     regA.waiting = null;
 
-    hA.runLatestTimer();
+    vi.advanceTimersByTime(DEFAULT_APPLY_TIMEOUT_MS);
     expect(hA.reload).toHaveBeenCalledTimes(1);
 
     const hB = createHarness();
@@ -398,7 +363,7 @@ describe('createPwaUpdater', () => {
     hB.updater.notifyUpdateAvailable();
     await hB.updater.applyUpdate();
 
-    hB.runLatestTimer();
+    vi.advanceTimersByTime(DEFAULT_APPLY_TIMEOUT_MS);
     expect(hB.reload).not.toHaveBeenCalled();
     expect(hB.updater.getSnapshot()).toEqual({ phase: 'error', visible: true });
 
@@ -450,7 +415,7 @@ describe('createPwaUpdater', () => {
     // Error phase also supports game dismiss -> hub re-show and hub dismiss staying hidden.
     h.updater.setRegistration(createFakeRegistration({ waiting: {} }));
     await h.updater.applyUpdate();
-    h.runLatestTimer();
+    vi.advanceTimersByTime(DEFAULT_APPLY_TIMEOUT_MS);
     h.updater.dismiss('game');
     expect(h.updater.getSnapshot()).toEqual({ phase: 'error', visible: false });
     h.updater.notifyHubVisited();
@@ -515,7 +480,7 @@ describe('createPwaUpdater', () => {
     expect(reg.update).toHaveBeenCalledTimes(0);
 
     // Before interval elapses -> still throttled.
-    h.setTime(1_000_000 + DEFAULT_MIN_UPDATE_CHECK_MS - 1);
+    vi.setSystemTime(1_000_000 + DEFAULT_MIN_UPDATE_CHECK_MS - 1);
     await h.updater.checkForUpdate();
     expect(reg.update).toHaveBeenCalledTimes(0);
 
@@ -532,7 +497,7 @@ describe('createPwaUpdater', () => {
     reg.installing = null;
 
     // At interval boundary -> runs, and overlapping check is ignored.
-    h.setTime(1_000_000 + DEFAULT_MIN_UPDATE_CHECK_MS);
+    vi.setSystemTime(1_000_000 + DEFAULT_MIN_UPDATE_CHECK_MS);
     const pendingCheck = h.updater.checkForUpdate();
     await h.updater.checkForUpdate(true);
     expect(reg.update).toHaveBeenCalledTimes(1);
@@ -550,7 +515,7 @@ describe('createPwaUpdater', () => {
     expect(reg.update).toHaveBeenCalledTimes(2);
 
     // Backward wall-clock jump allows a non-forced check instead of stalling indefinitely.
-    h.setTime(900_000);
+    vi.setSystemTime(900_000);
     const rollbackCheck = h.updater.checkForUpdate();
     expect(reg.update).toHaveBeenCalledTimes(3);
     pending?.resolve();
@@ -566,9 +531,9 @@ describe('createPwaUpdater', () => {
     h.updater.notifyUpdateAvailable();
     await h.updater.applyUpdate();
     const eventsBeforeDispose = h.events.length;
-    const timersBeforeDispose = h.timers.length;
+    expect(vi.getTimerCount()).toBe(1);
     h.updater.dispose();
-    expect(h.timers[0]?.canceled).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
     h.updater.notifyControllerChanged();
     h.updater.notifyUpdateAvailable();
     h.updater.dismiss('game');
@@ -577,7 +542,7 @@ describe('createPwaUpdater', () => {
     await h.updater.checkForUpdate(true);
     expect(h.reload).not.toHaveBeenCalled();
     expect(h.events).toHaveLength(eventsBeforeDispose);
-    expect(h.timers).toHaveLength(timersBeforeDispose);
+    expect(vi.getTimerCount()).toBe(0);
     expect(reg.update).toHaveBeenCalledTimes(3);
   });
 });
