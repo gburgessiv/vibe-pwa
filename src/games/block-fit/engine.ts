@@ -29,15 +29,21 @@ export interface DragPlacement {
 function defineShape(
   id: string,
   color: number,
-  coords: readonly (readonly [number, number])[],
+  rows: readonly string[],
 ): BlockShape {
+  const cells: CellOffset[] = [];
   let maxRow = 0;
   let maxCol = 0;
-  const cells: CellOffset[] = coords.map(([row, col]) => {
-    if (row > maxRow) maxRow = row;
-    if (col > maxCol) maxCol = col;
-    return { row, col };
-  });
+  for (let row = 0; row < rows.length; row += 1) {
+    const line = rows[row] ?? '';
+    for (let col = 0; col < line.length; col += 1) {
+      if (line[col] === '#') {
+        cells.push({ row, col });
+        if (row > maxRow) maxRow = row;
+        if (col > maxCol) maxCol = col;
+      }
+    }
+  }
   return {
     id,
     cells,
@@ -48,116 +54,25 @@ function defineShape(
 }
 
 export const SHAPES: readonly BlockShape[] = [
-  defineShape('dot', 1, [[0, 0]]),
-  defineShape('h2', 2, [
-    [0, 0],
-    [0, 1],
-  ]),
-  defineShape('v2', 2, [
-    [0, 0],
-    [1, 0],
-  ]),
-  defineShape('h3', 3, [
-    [0, 0],
-    [0, 1],
-    [0, 2],
-  ]),
-  defineShape('v3', 3, [
-    [0, 0],
-    [1, 0],
-    [2, 0],
-  ]),
-  defineShape('sq2', 4, [
-    [0, 0],
-    [0, 1],
-    [1, 0],
-    [1, 1],
-  ]),
-  defineShape('l2-tl', 5, [
-    [0, 0],
-    [0, 1],
-    [1, 0],
-  ]),
-  defineShape('l2-tr', 5, [
-    [0, 0],
-    [0, 1],
-    [1, 1],
-  ]),
-  defineShape('l2-bl', 5, [
-    [0, 0],
-    [1, 0],
-    [1, 1],
-  ]),
-  defineShape('l2-br', 5, [
-    [0, 1],
-    [1, 0],
-    [1, 1],
-  ]),
-  defineShape('h4', 6, [
-    [0, 0],
-    [0, 1],
-    [0, 2],
-    [0, 3],
-  ]),
-  defineShape('v4', 6, [
-    [0, 0],
-    [1, 0],
-    [2, 0],
-    [3, 0],
-  ]),
-  defineShape('h5', 7, [
-    [0, 0],
-    [0, 1],
-    [0, 2],
-    [0, 3],
-    [0, 4],
-  ]),
-  defineShape('v5', 7, [
-    [0, 0],
-    [1, 0],
-    [2, 0],
-    [3, 0],
-    [4, 0],
-  ]),
-  defineShape('sq3', 4, [
-    [0, 0],
-    [0, 1],
-    [0, 2],
-    [1, 0],
-    [1, 1],
-    [1, 2],
-    [2, 0],
-    [2, 1],
-    [2, 2],
-  ]),
-  defineShape('l3-tl', 1, [
-    [0, 0],
-    [0, 1],
-    [0, 2],
-    [1, 0],
-    [2, 0],
-  ]),
-  defineShape('l3-tr', 1, [
-    [0, 0],
-    [0, 1],
-    [0, 2],
-    [1, 2],
-    [2, 2],
-  ]),
-  defineShape('l3-bl', 1, [
-    [0, 0],
-    [1, 0],
-    [2, 0],
-    [2, 1],
-    [2, 2],
-  ]),
-  defineShape('l3-br', 1, [
-    [0, 2],
-    [1, 2],
-    [2, 0],
-    [2, 1],
-    [2, 2],
-  ]),
+  defineShape('dot', 1, ['#']),
+  defineShape('h2', 2, ['##']),
+  defineShape('v2', 2, ['#', '#']),
+  defineShape('h3', 3, ['###']),
+  defineShape('v3', 3, ['#', '#', '#']),
+  defineShape('sq2', 4, ['##', '##']),
+  defineShape('l2-tl', 5, ['##', '#.']),
+  defineShape('l2-tr', 5, ['##', '.#']),
+  defineShape('l2-bl', 5, ['#.', '##']),
+  defineShape('l2-br', 5, ['.#', '##']),
+  defineShape('h4', 6, ['####']),
+  defineShape('v4', 6, ['#', '#', '#', '#']),
+  defineShape('h5', 7, ['#####']),
+  defineShape('v5', 7, ['#', '#', '#', '#', '#']),
+  defineShape('sq3', 4, ['###', '###', '###']),
+  defineShape('l3-tl', 1, ['###', '#..', '#..']),
+  defineShape('l3-tr', 1, ['###', '..#', '..#']),
+  defineShape('l3-bl', 1, ['#..', '#..', '###']),
+  defineShape('l3-br', 1, ['..#', '..#', '###']),
 ];
 
 const EMPTY_CLEARED: ClearedLines = { rows: [], cols: [] };

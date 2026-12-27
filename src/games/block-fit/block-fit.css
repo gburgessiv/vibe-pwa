@@ -127,10 +127,12 @@
 }
 
 .bf-slot {
+  width: 100%;
   min-width: 0;
   overflow: hidden;
   aspect-ratio: 1.2 / 1;
   max-height: 104px;
+  container-type: size;
   background-color: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
@@ -171,8 +173,24 @@
 }
 
 .bf-mini-grid {
+  --bf-mini-gap: 2px;
+  /* 100cqw/100cqh exclude .bf-slot padding; subtract 4px breathing room */
+  --bf-mini-cell: clamp(
+    4px,
+    round(
+      down,
+      min(
+        (100cqw - 4px - (var(--cols) - 1) * var(--bf-mini-gap)) / var(--cols),
+        (100cqh - 4px - (var(--rows) - 1) * var(--bf-mini-gap)) / var(--rows)
+      ),
+      1px
+    ),
+    20px
+  );
   display: grid;
-  gap: 2px;
+  grid-template-columns: repeat(var(--cols), var(--bf-mini-cell));
+  grid-template-rows: repeat(var(--rows), var(--bf-mini-cell));
+  gap: var(--bf-mini-gap);
   pointer-events: none;
 }
 

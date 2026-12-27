@@ -10,7 +10,6 @@ import {
 import { createRng, randomSeed } from '../../lib/rng.ts';
 import type { GameContext, GameHandle } from '../types.ts';
 import {
-  GRID_GAP_PX,
   canPlace,
   cellIndex,
   computeDragPlacement,
@@ -41,7 +40,6 @@ const KEY_DELTAS: Record<string, readonly [number, number]> = {
 interface DragSession {
   pointerId: number;
   slotIndex: number;
-  slotEl: HTMLButtonElement;
   shape: BlockShape;
   isTouch: boolean;
   startX: number;
@@ -50,20 +48,18 @@ interface DragSession {
   target: { readonly row: number; readonly col: number } | null;
 }
 
-function buildShapeGrid(shape: BlockShape, cellPx: number): HTMLElement {
+function buildShapeGrid(shape: BlockShape, cellPx?: number): HTMLElement {
   const grid = el('div', 'bf-mini-grid');
-  grid.style.gridTemplateColumns = `repeat(${shape.width}, ${cellPx}px)`;
-  grid.style.gridTemplateRows = `repeat(${shape.height}, ${cellPx}px)`;
-
-  const occupied = new Set(shape.cells.map((c) => `${c.row}:${c.col}`));
-  for (let r = 0; r < shape.height; r += 1) {
-    for (let c = 0; c < shape.width; c += 1) {
-      const cell = el('div', 'bf-mini-cell');
-      if (occupied.has(`${r}:${c}`)) {
-        cell.dataset['color'] = String(shape.color);
-      }
-      grid.append(cell);
-    }
+  grid.style.setProperty('--cols', String(shape.width));
+  grid.style.setProperty('--rows', String(shape.height));
+  if (cellPx !== undefined) {
+    grid.style.setProperty('--bf-mini-cell', `${cellPx}px`);
+  }
+  for (const { row, col } of shape.cells) {
+    const cell = el('div', 'bf-mini-cell');
+    cell.style.gridArea = `${row + 1} / ${col + 1}`;
+    cell.dataset['color'] = String(shape.color);
+    grid.append(cell);
   }
   return grid;
 }
@@ -85,7 +81,7 @@ export function mountBlockFit(
   let keyboardActive = false;
   let drag: DragSession | null = null;
   let clearTimer: number | null = null;
-  const clearingIndices = new Set<number>();
+  const renderedShapes: (BlockShape | null)[] = [];
 
   // DOM skeleton
   const root = el('div', 'game-root bf-root');
@@ -173,6 +169,9 @@ export function mountBlockFit(
     return i >= 0 ? i : null;
   };
 
+  const getSelectedShape = (): BlockShape | null =>
+    selectedSlot !== null ? (state.tray[selectedSlot] ?? null) : null;
+
   const clampCursorToShape = (shape: BlockShape | null): void => {
     const maxRow = shape ? BOARD_SIZE - shape.height : BOARD_SIZE - 1;
     const maxCol = shape ? BOARD_SIZE - shape.width : BOARD_SIZE - 1;
@@ -181,43 +180,28 @@ export function mountBlockFit(
   };
 
   const renderBoard = (): void => {
-    const previewShape = drag?.moved
-      ? drag.shape
-      : keyboardActive && selectedSlot !== null
-        ? (state.tray[selectedSlot] ?? null)
-        : null;
-    const previewRow = drag?.moved
-      ? (drag.target?.row ?? null)
-      : keyboardActive
-        ? cursorRow
-        : null;
-    const previewCol = drag?.moved
-      ? (drag.target?.col ?? null)
-      : keyboardActive
-        ? cursorCol
+    const selectedShape = getSelectedShape();
+    const preview = drag?.moved
+      ? drag.target
+        ? { shape: drag.shape, row: drag.target.row, col: drag.target.col }
+        : null
+      : keyboardActive && selectedShape
+        ? { shape: selectedShape, row: cursorRow, col: cursorCol }
         : null;
 
-    const previewCells = new Map<number, number>();
-    const clearRows = new Set<number>();
-    const clearCols = new Set<number>();
-    if (previewShape && previewRow !== null && previewCol !== null) {
-      const cleared = getClearPreview(
-        state.board,
-        previewShape,
-        previewRow,
-        previewCol,
-      );
-      if (cleared) {
-        for (const offset of previewShape.cells) {
-          previewCells.set(
-            cellIndex(previewRow + offset.row, previewCol + offset.col),
-            previewShape.color,
-          );
-        }
-        for (const r of cleared.rows) clearRows.add(r);
-        for (const c of cleared.cols) clearCols.add(c);
+    const previewCells = new Set<number>();
+    const clearedPreview = preview
+      ? getClearPreview(state.board, preview.shape, preview.row, preview.col)
+      : null;
+    if (preview && clearedPreview) {
+      for (const offset of preview.shape.cells) {
+        previewCells.add(
+          cellIndex(preview.row + offset.row, preview.col + offset.col),
+        );
       }
     }
+
+    const clearing = clearTimer !== null ? state.lastCleared : null;
 
     for (let r = 0; r < BOARD_SIZE; r += 1) {
       for (let c = 0; c < BOARD_SIZE; c += 1) {
@@ -225,13 +209,12 @@ export function mountBlockFit(
         const cell = cellEls[idx];
         if (!cell) continue;
         const boardVal = state.board[idx] ?? 0;
-        const previewColor = previewCells.get(idx);
 
         if (boardVal > 0) {
           cell.dataset['color'] = String(boardVal);
           cell.classList.remove('is-preview-valid');
-        } else if (previewColor !== undefined) {
-          cell.dataset['color'] = String(previewColor);
+        } else if (preview && previewCells.has(idx)) {
+          cell.dataset['color'] = String(preview.shape.color);
           cell.classList.add('is-preview-valid');
         } else {
           delete cell.dataset['color'];
@@ -240,7 +223,9 @@ export function mountBlockFit(
 
         cell.classList.toggle(
           'is-preview-clear',
-          clearRows.has(r) || clearCols.has(c),
+          clearedPreview !== null &&
+            (clearedPreview.rows.includes(r) ||
+              clearedPreview.cols.includes(c)),
         );
         cell.classList.toggle(
           'is-cursor',
@@ -249,7 +234,11 @@ export function mountBlockFit(
             r === cursorRow &&
             c === cursorCol,
         );
-        cell.classList.toggle('is-clearing', clearingIndices.has(idx));
+        cell.classList.toggle(
+          'is-clearing',
+          clearing !== null &&
+            (clearing.rows.includes(r) || clearing.cols.includes(c)),
+        );
       }
     }
   };
@@ -268,21 +257,19 @@ export function mountBlockFit(
         drag?.moved === true && drag.slotIndex === i,
       );
       slotEl.disabled = !shape || state.gameOver;
-      if (!shape) {
-        slotEl.replaceChildren();
-        slotEl.setAttribute('aria-label', `Piece ${i + 1}, empty`);
-        continue;
+      if (renderedShapes[i] !== shape) {
+        renderedShapes[i] = shape;
+        if (!shape) {
+          slotEl.replaceChildren();
+          slotEl.setAttribute('aria-label', `Piece ${i + 1}, empty`);
+        } else {
+          slotEl.replaceChildren(buildShapeGrid(shape));
+          slotEl.setAttribute(
+            'aria-label',
+            `Piece ${i + 1}, ${shape.width} by ${shape.height}`,
+          );
+        }
       }
-      const maxW = Math.max(20, (slotEl.clientWidth || 90) - 20);
-      const maxH = Math.max(20, (slotEl.clientHeight || 76) - 20);
-      const fitW = (maxW - (shape.width - 1) * GRID_GAP_PX) / shape.width;
-      const fitH = (maxH - (shape.height - 1) * GRID_GAP_PX) / shape.height;
-      const miniPx = Math.max(4, Math.floor(Math.min(fitW, fitH, 20)));
-      slotEl.replaceChildren(buildShapeGrid(shape, miniPx));
-      slotEl.setAttribute(
-        'aria-label',
-        `Piece ${i + 1}, ${shape.width} by ${shape.height}`,
-      );
     }
   };
 
@@ -302,14 +289,43 @@ export function mountBlockFit(
     renderBoard();
   };
 
+  const getSlotFromTarget = (
+    target: EventTarget | null,
+  ): {
+    slotEl: HTMLButtonElement;
+    slotIndex: number;
+    shape: BlockShape;
+  } | null => {
+    const slotEl =
+      target instanceof Element
+        ? target.closest<HTMLButtonElement>('.bf-slot')
+        : null;
+    if (!slotEl || slotEl.disabled) return null;
+    const slotIndex = Number(slotEl.dataset['slot']);
+    const shape = Number.isInteger(slotIndex)
+      ? (state.tray[slotIndex] ?? null)
+      : null;
+    return shape ? { slotEl, slotIndex, shape } : null;
+  };
+
+  const selectSlot = (slotIndex: number, fromKeyboard: boolean): void => {
+    const shape = state.tray[slotIndex] ?? null;
+    if (!shape) return;
+    selectedSlot = slotIndex;
+    clampCursorToShape(shape);
+    keyboardActive = fromKeyboard;
+    renderTray();
+    renderBoard();
+  };
+
   const clearDragSession = (): DragSession | null => {
     if (!drag) return null;
     const session = drag;
     drag = null;
-    session.slotEl.classList.remove('is-dragging');
+    const slotEl = slotEls[session.slotIndex];
     try {
-      if (session.slotEl.hasPointerCapture(session.pointerId)) {
-        session.slotEl.releasePointerCapture(session.pointerId);
+      if (slotEl?.hasPointerCapture(session.pointerId)) {
+        slotEl.releasePointerCapture(session.pointerId);
       }
     } catch {
       // Ignore synthetic events without active capture support.
@@ -319,10 +335,14 @@ export function mountBlockFit(
     return session;
   };
 
-  const commitPlace = (slotIndex: number, row: number, col: number): void => {
+  const commitPlace = (
+    slotIndex: number,
+    row: number,
+    col: number,
+  ): boolean => {
     const next = placePiece(state, slotIndex, row, col, rng);
     if (next === state) {
-      return;
+      return false;
     }
     const wasGameOver = state.gameOver;
     state = next;
@@ -335,28 +355,14 @@ export function mountBlockFit(
     if (state.tray[slotIndex] === null) {
       selectedSlot = firstAvailableSlot();
     }
-    clampCursorToShape(
-      selectedSlot !== null ? (state.tray[selectedSlot] ?? null) : null,
-    );
+    clampCursorToShape(getSelectedShape());
 
     const totalCleared =
       state.lastCleared.rows.length + state.lastCleared.cols.length;
-    clearingIndices.clear();
+    clearAnimTimer();
     if (totalCleared > 0) {
-      for (const r of state.lastCleared.rows) {
-        for (let c = 0; c < BOARD_SIZE; c += 1) {
-          clearingIndices.add(cellIndex(r, c));
-        }
-      }
-      for (const c of state.lastCleared.cols) {
-        for (let r = 0; r < BOARD_SIZE; r += 1) {
-          clearingIndices.add(cellIndex(r, c));
-        }
-      }
-      clearAnimTimer();
       clearTimer = window.setTimeout(() => {
         clearTimer = null;
-        clearingIndices.clear();
         renderBoard();
       }, CLEAR_ANIM_MS);
     }
@@ -375,11 +381,11 @@ export function mountBlockFit(
     if (!wasGameOver && state.gameOver) {
       playAgainBtn.focus({ preventScroll: true });
     }
+    return true;
   };
 
   const restart = (): void => {
     clearAnimTimer();
-    clearingIndices.clear();
     clearDragSession();
     state = createInitialState(rng);
     isNewBest = false;
@@ -393,71 +399,34 @@ export function mountBlockFit(
     renderAll();
   };
 
-  const updateDragPosition = (clientX: number, clientY: number): void => {
-    if (!drag) return;
-    const placement = computeDragPlacement(
-      gridEl.getBoundingClientRect(),
-      drag.shape,
-      clientX,
-      clientY,
-      drag.isTouch,
-      state.board,
-    );
-
-    if (ghostEl.hidden) {
-      ghostEl.replaceChildren(
-        buildShapeGrid(drag.shape, placement.ghostCellPx),
-      );
-      ghostEl.hidden = false;
-      drag.slotEl.classList.add('is-dragging');
-      renderTray();
-    }
-    ghostEl.style.transform = `translate3d(${placement.ghostLeft}px, ${placement.ghostTop}px, 0)`;
-    drag.target = placement.target;
-    renderBoard();
-  };
-
   // Delegated tray pointer drag + tap-to-select
   trayEl.addEventListener(
     'pointerdown',
     (e: PointerEvent) => {
       if (e.button !== 0 || !e.isPrimary || state.gameOver) return;
-      const slotEl =
-        e.target instanceof Element
-          ? e.target.closest<HTMLButtonElement>('.bf-slot')
-          : null;
-      if (!slotEl || slotEl.disabled) return;
-      const slotIndex = Number(slotEl.dataset['slot']);
-      const shape = Number.isInteger(slotIndex)
-        ? (state.tray[slotIndex] ?? null)
-        : null;
-      if (!shape) return;
+      const hit = getSlotFromTarget(e.target);
+      if (!hit) return;
 
       e.preventDefault();
       clearDragSession();
-      keyboardActive = false;
 
       drag = {
         pointerId: e.pointerId,
-        slotIndex,
-        slotEl,
-        shape,
+        slotIndex: hit.slotIndex,
+        shape: hit.shape,
         isTouch: e.pointerType === 'touch',
         startX: e.clientX,
         startY: e.clientY,
         moved: false,
         target: null,
       };
-      selectedSlot = slotIndex;
-      clampCursorToShape(shape);
 
       try {
-        slotEl.setPointerCapture(e.pointerId);
+        hit.slotEl.setPointerCapture(e.pointerId);
       } catch {
         // Ignore synthetic events without active capture support.
       }
-      renderTray();
-      renderBoard();
+      selectSlot(hit.slotIndex, false);
     },
     opts,
   );
@@ -467,21 +436,9 @@ export function mountBlockFit(
     'click',
     (e: MouseEvent) => {
       if (state.gameOver || drag) return;
-      const slotEl =
-        e.target instanceof Element
-          ? e.target.closest<HTMLButtonElement>('.bf-slot')
-          : null;
-      if (!slotEl || slotEl.disabled) return;
-      const slotIndex = Number(slotEl.dataset['slot']);
-      const shape = Number.isInteger(slotIndex)
-        ? (state.tray[slotIndex] ?? null)
-        : null;
-      if (!shape) return;
-      selectedSlot = slotIndex;
-      clampCursorToShape(shape);
-      keyboardActive = e.detail === 0;
-      renderTray();
-      renderBoard();
+      const hit = getSlotFromTarget(e.target);
+      if (!hit) return;
+      selectSlot(hit.slotIndex, e.detail === 0);
     },
     opts,
   );
@@ -496,19 +453,13 @@ export function mountBlockFit(
       commit &&
       session.moved &&
       session.target !== null &&
-      state.tray[session.slotIndex] === session.shape
+      state.tray[session.slotIndex] === session.shape &&
+      commitPlace(session.slotIndex, session.target.row, session.target.col)
     ) {
-      commitPlace(session.slotIndex, session.target.row, session.target.col);
       return;
     }
-    if (commit && !session.moved) {
-      selectedSlot = session.slotIndex;
-    }
-    renderAll();
-  };
-
-  const abortDrag = (e: PointerEvent): void => {
-    finishDrag(e, false);
+    renderTray();
+    renderBoard();
   };
 
   window.addEventListener(
@@ -523,8 +474,27 @@ export function mountBlockFit(
       if (!drag.moved && dist <= TAP_THRESHOLD_PX) {
         return;
       }
+      const justStarted = !drag.moved;
       drag.moved = true;
-      updateDragPosition(e.clientX, e.clientY);
+
+      const placement = computeDragPlacement(
+        gridEl.getBoundingClientRect(),
+        drag.shape,
+        e.clientX,
+        e.clientY,
+        drag.isTouch,
+        state.board,
+      );
+      if (justStarted) {
+        ghostEl.replaceChildren(
+          buildShapeGrid(drag.shape, placement.ghostCellPx),
+        );
+        ghostEl.hidden = false;
+        renderTray();
+      }
+      ghostEl.style.transform = `translate3d(${placement.ghostLeft}px, ${placement.ghostTop}px, 0)`;
+      drag.target = placement.target;
+      renderBoard();
     },
     opts,
   );
@@ -535,12 +505,19 @@ export function mountBlockFit(
     },
     opts,
   );
-  window.addEventListener('pointercancel', abortDrag, opts);
+  window.addEventListener(
+    'pointercancel',
+    (e: PointerEvent) => {
+      finishDrag(e, false);
+    },
+    opts,
+  );
   window.addEventListener(
     'blur',
     () => {
       if (clearDragSession()) {
-        renderAll();
+        renderTray();
+        renderBoard();
       }
     },
     opts,
@@ -550,7 +527,7 @@ export function mountBlockFit(
   gridEl.addEventListener(
     'click',
     (e: MouseEvent) => {
-      if (state.gameOver || selectedSlot === null) return;
+      if (state.gameOver || drag || selectedSlot === null) return;
       const cell =
         e.target instanceof Element
           ? e.target.closest<HTMLElement>('.bf-cell')
@@ -558,7 +535,7 @@ export function mountBlockFit(
       if (!cell) return;
       const row = Number(cell.dataset['row']);
       const col = Number(cell.dataset['col']);
-      const shape = state.tray[selectedSlot] ?? null;
+      const shape = getSelectedShape();
       if (!shape || !Number.isInteger(row) || !Number.isInteger(col)) return;
       const wasKeyboard = keyboardActive;
       keyboardActive = false;
@@ -604,18 +581,13 @@ export function mountBlockFit(
 
       if (key === '1' || key === '2' || key === '3') {
         const slotIndex = Number(key) - 1;
-        const shape = state.tray[slotIndex] ?? null;
-        if (shape) {
+        if (state.tray[slotIndex]) {
           e.preventDefault();
           clearDragSession();
-          selectedSlot = slotIndex;
-          clampCursorToShape(shape);
-          keyboardActive = true;
           if (inSlot && focusedSlotIndex !== slotIndex) {
             slotEls[slotIndex]?.focus({ preventScroll: true });
           }
-          renderTray();
-          renderBoard();
+          selectSlot(slotIndex, true);
         }
         return;
       }
@@ -628,11 +600,9 @@ export function mountBlockFit(
         if (selectedSlot === null) {
           selectedSlot = firstAvailableSlot();
         }
-        const shape =
-          selectedSlot !== null ? (state.tray[selectedSlot] ?? null) : null;
         cursorRow += delta[0];
         cursorCol += delta[1];
-        clampCursorToShape(shape);
+        clampCursorToShape(getSelectedShape());
         renderTray();
         renderBoard();
         return;
@@ -649,7 +619,7 @@ export function mountBlockFit(
         }
         if (!keyboardActive) {
           keyboardActive = true;
-          clampCursorToShape(state.tray[selectedSlot] ?? null);
+          clampCursorToShape(getSelectedShape());
           renderBoard();
           return;
         }
@@ -659,20 +629,12 @@ export function mountBlockFit(
     opts,
   );
 
-  const resizeObserver = new ResizeObserver(() => {
-    renderTray();
-    renderBoard();
-  });
-  resizeObserver.observe(boardFrame);
-  resizeObserver.observe(trayEl);
-
   renderAll();
 
   return {
     unmount(): void {
       clearAnimTimer();
       clearDragSession();
-      resizeObserver.disconnect();
       abortController.abort();
     },
   };
