@@ -21,7 +21,6 @@ import {
   GRID_SIZE,
   type Direction,
   type Game2048State,
-  type Tile,
 } from './types.ts';
 
 const SWIPE_THRESHOLD_PX = 24;
@@ -41,14 +40,6 @@ interface SwipeSession {
   pointerId: number;
   startX: number;
   startY: number;
-  committed: boolean;
-}
-
-function tileFontSize(cellPx: number, value: number): number {
-  const digits = String(value).length;
-  const factor =
-    digits <= 2 ? 0.48 : digits === 3 ? 0.4 : digits === 4 ? 0.33 : 0.27;
-  return Math.max(12, Math.floor(cellPx * factor));
 }
 
 export function mount2048(
@@ -133,47 +124,32 @@ export function mount2048(
     context.setData(STATE_KEY, serializeState(state));
   };
 
-  const getLayerMetrics = () => {
-    const parsedGap = parseFloat(window.getComputedStyle(gridBg).gap);
-    const gap = Number.isFinite(parsedGap) ? parsedGap : 8;
-    const width = tileLayer.clientWidth;
-    const cellPx = Math.max(0, (width - (GRID_SIZE - 1) * gap) / GRID_SIZE);
-    return { cellPx, step: cellPx + gap };
-  };
-
-  const applyTileLayout = (
-    node: HTMLElement,
-    tile: Tile,
-    cellPx: number,
-    step: number,
-  ): void => {
-    node.style.width = `${cellPx}px`;
-    node.style.height = `${cellPx}px`;
-    node.style.fontSize = `${tileFontSize(cellPx, tile.value)}px`;
-    node.style.transform = `translate3d(${tile.col * step}px, ${tile.row * step}px, 0)`;
-  };
-
   const renderTiles = (): void => {
-    const { cellPx, step } = getLayerMetrics();
     const activeIds = new Set<number>();
 
-    for (const tile of state.board) {
+    for (let i = 0; i < CELL_COUNT; i += 1) {
+      const tile = state.board[i];
       if (!tile) continue;
       activeIds.add(tile.id);
+      const row = Math.floor(i / GRID_SIZE);
+      const col = i % GRID_SIZE;
       let node = tileEls.get(tile.id);
       if (!node) {
-        node = el('div', 'g2048-tile', String(tile.value));
+        const text = String(tile.value);
+        node = el('div', 'g2048-tile', text);
+        node.dataset['digits'] = String(Math.min(text.length, 5));
         if (tile.value > 2048) {
           node.dataset['tier'] = 'super';
         } else {
-          node.dataset['value'] = String(tile.value);
+          node.dataset['value'] = text;
         }
         tileEls.set(tile.id, node);
         tileLayer.append(node);
       }
+      node.style.setProperty('--col', String(col));
+      node.style.setProperty('--row', String(row));
       node.classList.toggle('is-new', tile.isNew === true);
       node.classList.toggle('is-merged', tile.merged === true);
-      applyTileLayout(node, tile, cellPx, step);
     }
 
     for (const [id, node] of tileEls.entries()) {
@@ -317,7 +293,6 @@ export function mount2048(
         pointerId: e.pointerId,
         startX: e.clientX,
         startY: e.clientY,
-        committed: false,
       };
     },
     opts,
@@ -326,7 +301,7 @@ export function mount2048(
   window.addEventListener(
     'pointermove',
     (e: PointerEvent) => {
-      if (!swipe || swipe.pointerId !== e.pointerId || swipe.committed) return;
+      if (!swipe || swipe.pointerId !== e.pointerId) return;
       if (e.pointerType === 'mouse' && e.buttons === 0) {
         swipe = null;
         return;
@@ -335,7 +310,7 @@ export function mount2048(
       const dy = e.clientY - swipe.startY;
       if (Math.hypot(dx, dy) < SWIPE_THRESHOLD_PX) return;
 
-      swipe.committed = true;
+      swipe = null;
       if (Math.abs(dx) >= Math.abs(dy)) {
         doMove(dx > 0 ? 'right' : 'left');
       } else {
@@ -386,17 +361,11 @@ export function mount2048(
     opts,
   );
 
-  const resizeObserver = new ResizeObserver(() => {
-    renderTiles();
-  });
-  resizeObserver.observe(boardFrame);
-
   persist();
   renderAll();
 
   return {
     unmount(): void {
-      resizeObserver.disconnect();
       abortController.abort();
     },
   };
