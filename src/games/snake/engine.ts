@@ -49,6 +49,9 @@ export interface DirectionInputResult {
   readonly outcome: DirectionInputOutcome;
 }
 
+export const SNAKE_SPEED_MULTIPLIERS = [1, 2, 5, 10] as const;
+export type SnakeSpeedMultiplier = (typeof SNAKE_SPEED_MULTIPLIERS)[number];
+
 export const DEFAULT_SNAKE_CONFIG: SnakeConfig = {
   cols: 18,
   rows: 18,
@@ -87,6 +90,13 @@ export function computeTickMs(
     config.minTickMs,
     config.initialTickMs - safeScore * config.speedStepMs,
   );
+}
+
+export function computeEffectiveTickMs(
+  tickMs: number,
+  speedMultiplier: SnakeSpeedMultiplier = 1,
+): number {
+  return Number.isFinite(tickMs) ? Math.max(1, tickMs / speedMultiplier) : 1;
 }
 
 export function spawnFood(
