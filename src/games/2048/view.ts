@@ -1,6 +1,11 @@
 import './2048.css';
 
-import { el, isTextInput } from '../../lib/dom.ts';
+import {
+  createControlsHint,
+  createStat,
+  el,
+  isTextInput,
+} from '../../lib/dom.ts';
 import { createRng, randomSeed } from '../../lib/rng.ts';
 import type { GameContext, GameHandle } from '../types.ts';
 import {
@@ -61,26 +66,21 @@ export function mount2048(
   const tileEls = new Map<number, HTMLElement>();
 
   // DOM skeleton
-  const root = el('div', 'g2048-root');
+  const root = el('div', 'game-root g2048-root');
 
   const statusAnnouncer = el('p', 'sr-only');
   statusAnnouncer.setAttribute('role', 'status');
   statusAnnouncer.setAttribute('aria-live', 'polite');
 
-  const hud = el('div', 'g2048-hud');
-  const stats = el('div', 'g2048-stats');
-  const scoreBox = el('div', 'g2048-stat');
-  const scoreValue = el('span', 'g2048-stat-value', String(state.score));
-  scoreValue.id = 'g2048-score';
-  scoreBox.append(el('span', 'g2048-stat-label', 'Score'), scoreValue);
+  const hud = el('div', 'game-hud');
+  const stats = el('div', 'game-stats');
+  const scoreStat = createStat('Score', 'g2048-score', String(state.score));
+  const bestStat = createStat('Best', 'g2048-best', String(highScore));
+  const scoreValue = scoreStat.valueEl;
+  const bestValue = bestStat.valueEl;
+  stats.append(scoreStat.root, bestStat.root);
 
-  const bestBox = el('div', 'g2048-stat');
-  const bestValue = el('span', 'g2048-stat-value', String(highScore));
-  bestValue.id = 'g2048-best';
-  bestBox.append(el('span', 'g2048-stat-label', 'Best'), bestValue);
-  stats.append(scoreBox, bestBox);
-
-  const actions = el('div', 'g2048-actions');
+  const actions = el('div', 'game-hud-actions');
   const undoBtn = el('button', 'icon-btn', 'Undo');
   undoBtn.type = 'button';
   undoBtn.id = 'g2048-undo-btn';
@@ -90,8 +90,8 @@ export function mount2048(
   actions.append(undoBtn, newBtn);
   hud.append(stats, actions);
 
-  const boardSlot = el('div', 'g2048-board-slot');
-  const boardFrame = el('div', 'g2048-board-frame');
+  const boardSlot = el('div', 'game-board-slot');
+  const boardFrame = el('div', 'game-board-frame g2048-board-frame');
   const gridBg = el('div', 'g2048-grid-bg');
   for (let i = 0; i < CELL_COUNT; i += 1) {
     gridBg.append(el('div', 'g2048-cell'));
@@ -99,19 +99,19 @@ export function mount2048(
   const tileLayer = el('div', 'g2048-tile-layer');
   tileLayer.setAttribute('aria-label', '2048 board');
 
-  const overlay = el('div', 'g2048-overlay');
+  const overlay = el('div', 'game-overlay');
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-labelledby', 'g2048-overlay-title');
   overlay.hidden = true;
-  const overlayInner = el('div', 'g2048-overlay-inner');
-  const overlayTitle = el('h2', 'g2048-overlay-title');
+  const overlayInner = el('div', 'game-overlay-inner');
+  const overlayTitle = el('h2', 'game-overlay-title');
   overlayTitle.id = 'g2048-overlay-title';
-  const overlayMeta = el('p', 'g2048-overlay-meta');
-  const overlayActions = el('div', 'g2048-overlay-actions');
+  const overlayMeta = el('p', 'game-overlay-meta');
+  const overlayActions = el('div', 'game-overlay-actions');
   const overlaySecondaryBtn = el('button', 'icon-btn');
   overlaySecondaryBtn.type = 'button';
   overlaySecondaryBtn.id = 'g2048-overlay-secondary-btn';
-  const overlayPrimaryBtn = el('button', 'g2048-primary-btn');
+  const overlayPrimaryBtn = el('button', 'primary-btn');
   overlayPrimaryBtn.type = 'button';
   overlayPrimaryBtn.id = 'g2048-overlay-primary-btn';
   overlayActions.append(overlaySecondaryBtn, overlayPrimaryBtn);
@@ -121,18 +121,9 @@ export function mount2048(
   boardFrame.append(gridBg, tileLayer, overlay);
   boardSlot.append(boardFrame);
 
-  const hintText = el('p', 'g2048-hint-text');
-  hintText.append(
-    el(
-      'span',
-      'game-controls-mobile',
-      'Swipe the board to merge matching tiles',
-    ),
-    el(
-      'span',
-      'game-controls-desktop',
-      'Arrows / WASD slide • Z Undo • R New Game',
-    ),
+  const hintText = createControlsHint(
+    'Swipe the board to merge matching tiles',
+    'Arrows / WASD slide • Z Undo • R New Game',
   );
 
   root.append(statusAnnouncer, hud, boardSlot, hintText);

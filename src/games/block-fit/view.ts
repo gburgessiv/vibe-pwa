@@ -1,6 +1,12 @@
 import './block-fit.css';
 
-import { el, isInteractiveControl, isTextInput } from '../../lib/dom.ts';
+import {
+  createControlsHint,
+  createStat,
+  el,
+  isInteractiveControl,
+  isTextInput,
+} from '../../lib/dom.ts';
 import { createRng, randomSeed } from '../../lib/rng.ts';
 import type { GameContext, GameHandle } from '../types.ts';
 import {
@@ -82,28 +88,23 @@ export function mountBlockFit(
   const clearingIndices = new Set<number>();
 
   // DOM skeleton
-  const root = el('div', 'bf-root');
+  const root = el('div', 'game-root bf-root');
 
-  const hud = el('div', 'bf-hud');
-  const stats = el('div', 'bf-stats');
-  const scoreBox = el('div', 'bf-stat');
-  const scoreValue = el('span', 'bf-stat-value', '0');
-  scoreValue.id = 'bf-score';
-  scoreBox.append(el('span', 'bf-stat-label', 'Score'), scoreValue);
-
-  const bestBox = el('div', 'bf-stat');
-  const bestValue = el('span', 'bf-stat-value', String(highScore));
-  bestValue.id = 'bf-best';
-  bestBox.append(el('span', 'bf-stat-label', 'Best'), bestValue);
-  stats.append(scoreBox, bestBox);
+  const hud = el('div', 'game-hud');
+  const stats = el('div', 'game-stats');
+  const scoreStat = createStat('Score', 'bf-score');
+  const bestStat = createStat('Best', 'bf-best', String(highScore));
+  const scoreValue = scoreStat.valueEl;
+  const bestValue = bestStat.valueEl;
+  stats.append(scoreStat.root, bestStat.root);
 
   const newBtn = el('button', 'icon-btn', 'New');
   newBtn.type = 'button';
   newBtn.id = 'bf-new-btn';
   hud.append(stats, newBtn);
 
-  const boardSlot = el('div', 'bf-board-slot');
-  const boardFrame = el('div', 'bf-board-frame');
+  const boardSlot = el('div', 'game-board-slot');
+  const boardFrame = el('div', 'game-board-frame bf-board-frame');
   const gridEl = el('div', 'bf-grid');
   gridEl.setAttribute('role', 'grid');
   gridEl.setAttribute('aria-label', 'Block Fit 10 by 10 board');
@@ -119,18 +120,20 @@ export function mountBlockFit(
     }
   }
 
-  const overlay = el('div', 'bf-overlay');
+  const overlay = el('div', 'game-overlay');
   overlay.setAttribute('role', 'status');
   overlay.setAttribute('aria-live', 'polite');
   overlay.hidden = true;
-  const overlayTitle = el('h2', 'bf-overlay-title', 'No More Moves');
-  const overlayMeta = el('p', 'bf-overlay-meta', 'Score 0');
-  const overlayBadge = el('span', 'bf-overlay-badge', 'New Best');
+  const overlayInner = el('div', 'game-overlay-inner');
+  const overlayTitle = el('h2', 'game-overlay-title', 'No More Moves');
+  const overlayMeta = el('p', 'game-overlay-meta', 'Score 0');
+  const overlayBadge = el('span', 'pill-badge', 'New Best');
   overlayBadge.hidden = true;
-  const playAgainBtn = el('button', 'bf-primary-btn', 'Play Again');
+  const playAgainBtn = el('button', 'primary-btn', 'Play Again');
   playAgainBtn.type = 'button';
   playAgainBtn.id = 'bf-play-again-btn';
-  overlay.append(overlayTitle, overlayMeta, overlayBadge, playAgainBtn);
+  overlayInner.append(overlayTitle, overlayMeta, overlayBadge, playAgainBtn);
+  overlay.append(overlayInner);
 
   boardFrame.append(gridEl, overlay);
   boardSlot.append(boardFrame);
@@ -150,18 +153,9 @@ export function mountBlockFit(
   const ghostEl = el('div', 'bf-drag-ghost');
   ghostEl.hidden = true;
 
-  const hintText = el('p', 'bf-hint-text');
-  hintText.append(
-    el(
-      'span',
-      'game-controls-mobile',
-      'Drag pieces onto the grid or tap to place',
-    ),
-    el(
-      'span',
-      'game-controls-desktop',
-      'Drag or 1–3 pick • Arrows move • Enter place • R restart',
-    ),
+  const hintText = createControlsHint(
+    'Drag pieces onto the grid or tap to place',
+    'Drag or 1–3 pick • Arrows move • Enter place • R restart',
   );
 
   root.append(hud, boardSlot, trayEl, hintText, ghostEl);

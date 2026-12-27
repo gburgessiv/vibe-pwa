@@ -1,6 +1,11 @@
 import './minesweeper.css';
 
-import { el, isTextInput } from '../../lib/dom.ts';
+import {
+  createControlsHint,
+  createStat,
+  el,
+  isTextInput,
+} from '../../lib/dom.ts';
 import { createRng, randomSeed } from '../../lib/rng.ts';
 import type { GameContext, GameHandle } from '../types.ts';
 import {
@@ -89,18 +94,18 @@ export function mountMinesweeper(
   let cellEls: HTMLButtonElement[] = [];
 
   // DOM skeleton
-  const root = el('div', 'ms-root');
+  const root = el('div', 'game-root ms-root');
 
   const statusAnnouncer = el('p', 'sr-only');
   statusAnnouncer.setAttribute('role', 'status');
   statusAnnouncer.setAttribute('aria-live', 'polite');
 
-  const tabs = el('div', 'ms-tabs');
+  const tabs = el('div', 'segmented');
   tabs.setAttribute('role', 'tablist');
   tabs.setAttribute('aria-label', 'Difficulty');
   const tabButtons = new Map<Difficulty, HTMLButtonElement>();
   for (const diff of DIFFICULTIES) {
-    const btn = el('button', 'ms-tab', DIFFICULTY_LABELS[diff]);
+    const btn = el('button', 'segmented-btn ms-tab', DIFFICULTY_LABELS[diff]);
     btn.type = 'button';
     btn.id = `ms-tab-${diff}`;
     btn.setAttribute('role', 'tab');
@@ -117,27 +122,20 @@ export function mountMinesweeper(
     tabs.append(btn);
   }
 
-  const hud = el('div', 'ms-hud');
-  const stats = el('div', 'ms-stats');
+  const hud = el('div', 'game-hud');
+  const stats = el('div', 'game-stats');
 
-  const minesBox = el('div', 'ms-stat');
-  const minesValue = el('span', 'ms-stat-value', String(state.mineCount));
-  minesValue.id = 'ms-mines';
-  minesBox.append(el('span', 'ms-stat-label', 'Mines'), minesValue);
+  const minesStat = createStat('Mines', 'ms-mines', String(state.mineCount));
+  const timeStat = createStat('Time', 'ms-time', '0s');
+  const bestStat = createStat('Best', 'ms-best', '--');
+  const minesValue = minesStat.valueEl;
+  const timeValue = timeStat.valueEl;
+  const bestBox = bestStat.root;
+  const bestValue = bestStat.valueEl;
 
-  const timeBox = el('div', 'ms-stat');
-  const timeValue = el('span', 'ms-stat-value', '0s');
-  timeValue.id = 'ms-time';
-  timeBox.append(el('span', 'ms-stat-label', 'Time'), timeValue);
+  stats.append(minesStat.root, timeStat.root, bestBox);
 
-  const bestBox = el('div', 'ms-stat');
-  const bestValue = el('span', 'ms-stat-value', '--');
-  bestValue.id = 'ms-best';
-  bestBox.append(el('span', 'ms-stat-label', 'Best'), bestValue);
-
-  stats.append(minesBox, timeBox, bestBox);
-
-  const hudActions = el('div', 'ms-hud-actions');
+  const hudActions = el('div', 'game-hud-actions');
   const hintBtn = el('button', 'icon-btn', 'Hint');
   hintBtn.type = 'button';
   hintBtn.id = 'ms-hint-btn';
@@ -154,15 +152,15 @@ export function mountMinesweeper(
   banner.hidden = true;
   const bannerCopy = el('div', 'ms-banner-copy');
   const bannerText = el('span', 'ms-banner-text');
-  const bannerBadge = el('span', 'ms-banner-badge', 'New Best');
+  const bannerBadge = el('span', 'pill-badge', 'New Best');
   bannerBadge.hidden = true;
   bannerCopy.append(bannerText, bannerBadge);
-  const playAgainBtn = el('button', 'ms-primary-btn', 'Play Again');
+  const playAgainBtn = el('button', 'primary-btn ms-primary-btn', 'Play Again');
   playAgainBtn.type = 'button';
   playAgainBtn.id = 'ms-play-again-btn';
   banner.append(bannerCopy, playAgainBtn);
 
-  const boardSlot = el('div', 'ms-board-slot');
+  const boardSlot = el('div', 'game-board-slot');
   const boardWell = el('div', 'ms-board-well');
   const gridEl = el('div', 'ms-grid');
   gridEl.setAttribute('role', 'grid');
@@ -170,32 +168,23 @@ export function mountMinesweeper(
   boardWell.append(gridEl);
   boardSlot.append(boardWell);
 
-  const modeBar = el('div', 'ms-mode-bar');
+  const modeBar = el('div', 'segmented');
   modeBar.setAttribute('role', 'group');
   modeBar.setAttribute('aria-label', 'Input mode');
-  const digBtn = el('button', 'ms-mode-btn', 'Dig');
+  const digBtn = el('button', 'segmented-btn ms-mode-btn', 'Dig');
   digBtn.type = 'button';
   digBtn.id = 'ms-mode-dig';
   digBtn.setAttribute('aria-keyshortcuts', 'd');
-  const flagBtn = el('button', 'ms-mode-btn', 'Flag');
+  const flagBtn = el('button', 'segmented-btn ms-mode-btn', 'Flag');
   flagBtn.type = 'button';
   flagBtn.id = 'ms-mode-flag';
   flagBtn.dataset['mode'] = 'flag';
   flagBtn.setAttribute('aria-keyshortcuts', 'f');
   modeBar.append(digBtn, flagBtn);
 
-  const hintText = el('p', 'ms-hint-text');
-  hintText.append(
-    el(
-      'span',
-      'game-controls-mobile',
-      'Tap: active mode • Hold: opposite • Tap number to chord',
-    ),
-    el(
-      'span',
-      'game-controls-desktop',
-      'D / F Dig & Flag • Right-click opposite • Click number to chord • H hint • R new',
-    ),
+  const hintText = createControlsHint(
+    'Tap: active mode • Hold: opposite • Tap number to chord',
+    'D / F Dig & Flag • Right-click opposite • Click number to chord • H hint • R new',
   );
 
   root.append(statusAnnouncer, tabs, hud, banner, boardSlot, modeBar, hintText);
@@ -360,7 +349,7 @@ export function mountMinesweeper(
     timeValue.textContent = `${clock.elapsedSec}s`;
     const best = bestTimes[difficulty];
     bestValue.textContent = best !== undefined ? `${best}s` : '--';
-    bestBox.classList.toggle('is-hint-disabled', hintUsed);
+    bestBox.classList.toggle('is-disabled', hintUsed);
     bestBox.title = hintUsed ? 'Best time disabled after using a hint' : '';
 
     hintBtn.disabled = state.status !== 'playing';
@@ -376,11 +365,11 @@ export function mountMinesweeper(
       playAgainBtn.hidden = false;
       if (isNewBestTime) {
         bannerBadge.hidden = false;
-        bannerBadge.className = 'ms-banner-badge';
+        bannerBadge.className = 'pill-badge';
         bannerBadge.textContent = 'New Best';
       } else if (hintUsed) {
         bannerBadge.hidden = false;
-        bannerBadge.className = 'ms-banner-badge is-muted';
+        bannerBadge.className = 'pill-badge is-muted';
         bannerBadge.textContent = 'Hint used';
       } else {
         bannerBadge.hidden = true;

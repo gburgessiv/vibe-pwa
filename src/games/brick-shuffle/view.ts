@@ -1,6 +1,12 @@
 import './brick-shuffle.css';
 
-import { createSvgIcon, el, isInteractiveControl } from '../../lib/dom.ts';
+import {
+  createControlsHint,
+  createStat,
+  createSvgIcon,
+  el,
+  isInteractiveControl,
+} from '../../lib/dom.ts';
 import type { GameContext, GameHandle } from '../types.ts';
 import {
   createInitialState,
@@ -122,15 +128,15 @@ export function mountBrickShuffle(
   const brickElements = new Map<number, HTMLElement>();
 
   // Root DOM
-  const root = el('div', 'bs-root');
+  const root = el('div', 'game-root bs-root');
 
   // Difficulty tabs
-  const tabs = el('div', 'bs-tabs');
+  const tabs = el('div', 'segmented');
   tabs.setAttribute('role', 'tablist');
   tabs.setAttribute('aria-label', 'Difficulty');
   const tabButtons = new Map<Difficulty, HTMLButtonElement>();
   for (const diff of DIFFICULTIES) {
-    const btn = el('button', 'bs-tab', DIFFICULTY_LABELS[diff]);
+    const btn = el('button', 'segmented-btn', DIFFICULTY_LABELS[diff]);
     btn.type = 'button';
     btn.id = `bs-tab-${diff}`;
     btn.setAttribute('role', 'tab');
@@ -148,7 +154,7 @@ export function mountBrickShuffle(
   }
 
   // Controls & stats row
-  const controlsRow = el('div', 'bs-controls-row');
+  const controlsRow = el('div', 'game-hud');
   const stepper = el('div', 'bs-stepper');
   const prevBtn = el('button', 'icon-btn bs-step-btn');
   prevBtn.type = 'button';
@@ -169,22 +175,17 @@ export function mountBrickShuffle(
   nextBtn.append(createIcon('M9 18l6-6-6-6'));
   stepper.append(prevBtn, levelPill, nextBtn);
 
-  const stats = el('div', 'bs-stats');
-  const movesBox = el('div', 'bs-stat');
-  const movesValue = el('span', 'bs-stat-value', '0');
-  movesValue.id = 'bs-moves';
-  movesBox.append(el('span', 'bs-stat-label', 'Moves'), movesValue);
-
-  const parBox = el('div', 'bs-stat');
-  const parValue = el('span', 'bs-stat-value', '0');
-  parValue.id = 'bs-par';
-  parBox.append(el('span', 'bs-stat-label', 'Par'), parValue);
-  stats.append(movesBox, parBox);
+  const stats = el('div', 'game-stats');
+  const movesStat = createStat('Moves', 'bs-moves');
+  const parStat = createStat('Par', 'bs-par');
+  const movesValue = movesStat.valueEl;
+  const parValue = parStat.valueEl;
+  stats.append(movesStat.root, parStat.root);
   controlsRow.append(stepper, stats);
 
   // Board
-  const boardSlot = el('div', 'bs-board-slot');
-  const boardFrame = el('div', 'bs-board-frame');
+  const boardSlot = el('div', 'game-board-slot');
+  const boardFrame = el('div', 'game-board-frame bs-board-frame');
 
   const exitNotch = el('div', 'bs-exit-notch');
   exitNotch.setAttribute('aria-hidden', 'true');
@@ -201,21 +202,21 @@ export function mountBrickShuffle(
   gridWell.append(gridBg, hintMarker);
 
   // Win overlay (safe-centered inner wrapper)
-  const overlay = el('div', 'bs-overlay');
+  const overlay = el('div', 'game-overlay');
   overlay.setAttribute('role', 'status');
   overlay.setAttribute('aria-live', 'polite');
   overlay.hidden = true;
 
-  const overlayInner = el('div', 'bs-overlay-inner');
-  const overlayTitle = el('h2', 'bs-overlay-title', 'Cleared!');
-  const overlayMeta = el('p', 'bs-overlay-meta');
-  const overlayBadge = el('span', 'bs-overlay-badge', 'Optimal');
-  const overlayActions = el('div', 'bs-overlay-actions');
+  const overlayInner = el('div', 'game-overlay-inner');
+  const overlayTitle = el('h2', 'game-overlay-title', 'Cleared!');
+  const overlayMeta = el('p', 'game-overlay-meta');
+  const overlayBadge = el('span', 'pill-badge is-accent', 'Optimal');
+  const overlayActions = el('div', 'game-overlay-actions');
 
   const replayBtn = el('button', 'icon-btn', 'Replay');
   replayBtn.type = 'button';
   replayBtn.id = 'bs-replay-btn';
-  const nextPuzzleBtn = el('button', 'bs-primary-btn', 'Next Puzzle');
+  const nextPuzzleBtn = el('button', 'primary-btn', 'Next Puzzle');
   nextPuzzleBtn.type = 'button';
   nextPuzzleBtn.id = 'bs-next-puzzle-btn';
   overlayActions.append(replayBtn, nextPuzzleBtn);
@@ -238,14 +239,9 @@ export function mountBrickShuffle(
   hintBtn.id = 'bs-hint-btn';
   actions.append(undoBtn, resetBtn, hintBtn);
 
-  const hintText = el('p', 'bs-hint-text');
-  hintText.append(
-    el('span', 'game-controls-mobile', 'Drag bricks to clear the lilac block'),
-    el(
-      'span',
-      'game-controls-desktop',
-      'Drag or select + Arrows • Z Undo • R Reset • H Hint',
-    ),
+  const hintText = createControlsHint(
+    'Drag bricks to clear the lilac block',
+    'Drag or select + Arrows • Z Undo • R Reset • H Hint',
   );
 
   // Level picker dialog (native top-layer modal provides focus trap & document inertness)

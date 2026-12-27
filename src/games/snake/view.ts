@@ -1,6 +1,12 @@
 import './snake.css';
 
-import { createSvgIcon, el, isInteractiveControl } from '../../lib/dom';
+import {
+  createControlsHint,
+  createStat,
+  createSvgIcon,
+  el,
+  isInteractiveControl,
+} from '../../lib/dom';
 import type { GameContext, GameHandle } from '../types';
 import { stepSnakeAuto } from './auto';
 import {
@@ -57,20 +63,6 @@ const OVERLAY_COPY = {
   gameover: { title: 'Game Over', action: 'Play Again' },
 } as const;
 
-function makeStat(
-  labelText: string,
-  valueId: string,
-): {
-  root: HTMLElement;
-  valueEl: HTMLElement;
-} {
-  const root = el('div', 'snake-stat');
-  const valueEl = el('span', 'snake-stat-value', '0');
-  valueEl.id = valueId;
-  root.append(el('span', 'snake-stat-label', labelText), valueEl);
-  return { root, valueEl };
-}
-
 export function mountSnakeGame(
   container: HTMLElement,
   context: GameContext,
@@ -95,17 +87,16 @@ export function mountSnakeGame(
   let swipeOriginY = 0;
 
   // Root layout
-  const root = el('div', 'snake-root');
+  const root = el('div', 'game-root snake-root');
 
   // HUD
-  const hud = el('div', 'snake-hud');
-  const stats = el('div', 'snake-stats');
-  const scoreStat = makeStat('Score', 'snake-score');
-  const bestStat = makeStat('Best', 'snake-best');
-  bestStat.valueEl.textContent = String(highScore);
+  const hud = el('div', 'game-hud');
+  const stats = el('div', 'game-stats');
+  const scoreStat = createStat('Score', 'snake-score');
+  const bestStat = createStat('Best', 'snake-best', String(highScore));
   stats.append(scoreStat.root, bestStat.root);
 
-  const hudActions = el('div', 'snake-hud-actions');
+  const hudActions = el('div', 'game-hud-actions');
 
   const autoBtn = el('button', 'icon-btn', 'Auto');
   autoBtn.type = 'button';
@@ -127,10 +118,10 @@ export function mountSnakeGame(
   const speedLabel = el('span', 'snake-speed-label', 'Speed');
   speedLabel.setAttribute('aria-hidden', 'true');
 
-  const speedOptions = el('div', 'snake-speed-options');
+  const speedOptions = el('div', 'segmented');
   const speedButtons = new Map<SnakeSpeedMultiplier, HTMLButtonElement>();
   for (const speed of SNAKE_SPEED_MULTIPLIERS) {
-    const btn = el('button', 'snake-speed-btn', `${speed}×`);
+    const btn = el('button', 'segmented-btn snake-speed-btn', `${speed}×`);
     btn.type = 'button';
     btn.id = `snake-speed-${speed}`;
     btn.dataset['speed'] = String(speed);
@@ -142,47 +133,41 @@ export function mountSnakeGame(
   speedBar.append(speedLabel, speedOptions);
 
   // Board
-  const boardSlot = el('div', 'snake-board-slot');
-  const boardFrame = el('div', 'snake-board-frame');
+  const boardSlot = el('div', 'game-board-slot');
+  const boardFrame = el('div', 'game-board-frame snake-board-frame');
 
   const canvas = el('canvas', 'snake-canvas');
   canvas.setAttribute('aria-label', 'Snake game board');
   const ctx = canvas.getContext('2d');
 
   // Overlay
-  const overlay = el('div', 'snake-overlay');
+  const overlay = el('div', 'game-overlay snake-overlay');
   overlay.setAttribute('role', 'status');
   overlay.setAttribute('aria-live', 'polite');
 
-  const overlayTitle = el('h2', 'snake-overlay-title');
-  const overlayScore = el('p', 'snake-overlay-score');
-  const overlayBadge = el('span', 'snake-overlay-badge', 'New Best');
+  const overlayInner = el('div', 'game-overlay-inner');
+  const overlayTitle = el('h2', 'game-overlay-title');
+  const overlayScore = el('p', 'game-overlay-meta');
+  const overlayBadge = el('span', 'pill-badge', 'New Best');
 
-  const actionBtn = el('button', 'snake-action-btn');
+  const actionBtn = el('button', 'primary-btn snake-action-btn');
   actionBtn.type = 'button';
   actionBtn.id = 'snake-action-btn';
 
-  const overlayHint = el('p', 'snake-overlay-hint');
-  overlayHint.append(
-    el(
-      'span',
-      'game-controls-mobile',
-      'Swipe or D-pad • 2× Queue • Auto (override anytime)',
-    ),
-    el(
-      'span',
-      'game-controls-desktop',
-      'Arrows or WASD • Q queue pair • Auto (override anytime) • Space pause',
-    ),
+  const overlayHint = createControlsHint(
+    'Swipe or D-pad • 2× Queue • Auto (override anytime)',
+    'Arrows or WASD • Q queue pair • Auto (override anytime) • Space pause',
+    'snake-overlay-hint',
   );
 
-  overlay.append(
+  overlayInner.append(
     overlayTitle,
     overlayScore,
     overlayBadge,
     actionBtn,
     overlayHint,
   );
+  overlay.append(overlayInner);
   boardFrame.append(canvas, overlay);
   boardSlot.append(boardFrame);
 
@@ -288,7 +273,7 @@ export function mountSnakeGame(
     scoreStat.valueEl.textContent = String(state.score);
     bestStat.valueEl.textContent = String(highScore);
     bestStat.valueEl.classList.toggle('is-best', newBestThisRun);
-    bestStat.root.classList.toggle('is-best-disabled', autoUsedThisRun);
+    bestStat.root.classList.toggle('is-disabled', autoUsedThisRun);
     bestStat.root.title = autoUsedThisRun
       ? 'High score disabled after using Auto mode'
       : '';
@@ -344,11 +329,11 @@ export function mountSnakeGame(
     const isEndOverlay = state.status === 'won' || state.status === 'gameover';
     if (isEndOverlay && newBestThisRun) {
       overlayBadge.hidden = false;
-      overlayBadge.className = 'snake-overlay-badge';
+      overlayBadge.className = 'pill-badge';
       overlayBadge.textContent = 'New Best';
     } else if (isEndOverlay && autoUsedThisRun) {
       overlayBadge.hidden = false;
-      overlayBadge.className = 'snake-overlay-badge is-muted';
+      overlayBadge.className = 'pill-badge is-muted';
       overlayBadge.textContent = 'Auto used';
     } else {
       overlayBadge.hidden = true;

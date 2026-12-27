@@ -68,7 +68,7 @@ function createGameCard(
     el('span', 'game-controls-desktop', game.controlsSummary.desktop),
   );
 
-  const playBtn = el('button', 'play-btn', 'Play');
+  const playBtn = el('button', 'primary-btn play-btn', 'Play');
   playBtn.type = 'button';
   playBtn.id = `play-game-${toSafeId(game.id)}`;
   playBtn.setAttribute('aria-label', `Play ${game.title}`);

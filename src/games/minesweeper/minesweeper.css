@@ -1,42 +1,23 @@
 .ms-root {
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-2);
+  --game-max-width: 520px;
+  --stat-min-width: 54px;
+  --stat-min-width-sm: 46px;
 }
 
-/* Shared pill bars & buttons (difficulty tabs + dig/flag toggle) */
-.ms-tabs,
-.ms-mode-bar {
-  display: inline-flex;
-  padding: 3px;
-  gap: 3px;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-pill);
-  flex-shrink: 0;
+.ms-root .game-hud {
+  gap: 6px;
 }
 
-.ms-tab,
-.ms-mode-btn {
-  padding: 0 var(--space-4);
-  border-radius: var(--radius-pill);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  color: var(--color-text-muted);
-  transition:
-    background-color 140ms var(--ease-snappy),
-    color 140ms var(--ease-snappy);
+.ms-root .game-stat {
+  padding: var(--space-1) var(--space-2);
 }
 
-.ms-tab {
-  min-height: 36px;
-  font-size: 0.85rem;
+.ms-root .game-stat-label {
+  font-size: 0.62rem;
+}
+
+.ms-root .game-stat-value {
+  font-size: 0.96rem;
 }
 
 .ms-mode-btn {
@@ -45,106 +26,20 @@
   font-size: 0.88rem;
 }
 
-.ms-tab:hover,
-.ms-mode-btn:hover {
-  color: var(--color-text);
-}
-
-.ms-tab[aria-selected='true'],
-.ms-mode-btn[aria-pressed='true'] {
-  background-color: var(--color-accent);
-  color: var(--color-accent-ink);
-}
-
 .ms-mode-btn[data-mode='flag'][aria-pressed='true'] {
   background-color: var(--color-lilac);
   color: var(--color-lilac-ink);
 }
 
-/* Stats HUD */
-.ms-hud {
-  width: 100%;
-  max-width: 520px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.ms-stats {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.ms-stat {
-  display: flex;
-  flex-direction: column;
-  padding: var(--space-1) var(--space-2);
-  min-width: 54px;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  text-align: center;
-}
-
-.ms-stat-label {
-  font-size: 0.62rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--color-text-dim);
-  line-height: 1.15;
-}
-
-.ms-stat-value {
-  font-family: var(--font-mono);
-  font-size: 0.96rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-  color: var(--color-text);
-}
-
-.ms-hud-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.ms-hud .icon-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.ms-hud .icon-btn:disabled:hover,
-.ms-hud .icon-btn:disabled:active {
-  background-color: var(--color-surface);
-  border-color: var(--color-border);
-  transform: none;
-}
-
-.ms-hud .icon-btn.is-active {
+.ms-root .game-hud .icon-btn.is-active {
   border-color: color-mix(in srgb, var(--color-accent) 60%, transparent);
   color: var(--color-accent-bright);
-}
-
-.ms-stat.is-hint-disabled {
-  opacity: 0.55;
-}
-
-.ms-stat.is-hint-disabled .ms-stat-value {
-  text-decoration: line-through;
-  color: var(--color-text-muted);
 }
 
 /* Outcome banner (non-occluding so board remains inspectable) */
 .ms-banner {
   width: 100%;
-  max-width: 520px;
+  max-width: var(--game-max-width);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -201,54 +96,19 @@
   color: var(--color-text);
 }
 
-.ms-banner-badge {
-  display: inline-block;
+.ms-banner .pill-badge {
   padding: 2px var(--space-2);
-  border-radius: var(--radius-pill);
-  background-color: color-mix(in srgb, var(--color-lilac) 18%, transparent);
-  color: var(--color-lilac-bright);
   font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
-
-.ms-banner-badge.is-muted {
-  background-color: var(--color-border);
-  color: var(--color-text-muted);
-}
-
-.ms-banner-badge[hidden],
-.ms-primary-btn[hidden] {
-  display: none;
 }
 
 .ms-primary-btn {
   min-height: 36px;
   padding: 0 var(--space-3);
-  border-radius: var(--radius-sm);
-  background-color: var(--color-accent);
-  color: var(--color-accent-ink);
-  font-weight: 800;
   font-size: 0.85rem;
   white-space: nowrap;
-  flex-shrink: 0;
 }
 
-.ms-primary-btn:hover {
-  background-color: var(--color-accent-bright);
-}
-
-/* Board slot & scrollable recessed well */
-.ms-board-slot {
-  flex: 1 1 auto;
-  min-height: 0;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
+/* Scrollable recessed board well */
 .ms-board-well {
   max-width: 100%;
   max-height: 100%;
@@ -402,34 +262,14 @@
   color: #a9b4ac;
 }
 
-.ms-hint-text {
-  margin: 0;
-  font-size: 0.76rem;
-  color: var(--color-text-dim);
-  text-align: center;
-  flex-shrink: 0;
-}
-
 @media (max-width: 360px) {
   .ms-tab {
     padding: 0 var(--space-3);
     font-size: 0.8rem;
   }
 
-  .ms-stat {
-    min-width: 46px;
+  .ms-root .game-stat {
     padding: 3px 6px;
-  }
-
-  .ms-hud .icon-btn {
-    padding: 0 var(--space-2);
-    font-size: 0.82rem;
-  }
-}
-
-@media (max-height: 690px) {
-  .ms-hint-text {
-    display: none;
   }
 }
 

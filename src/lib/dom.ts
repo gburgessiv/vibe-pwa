@@ -66,3 +66,33 @@ export function isInteractiveControl(target: EventTarget | null): boolean {
     (target instanceof Element && target.closest('button, a') !== null)
   );
 }
+
+export interface StatElements {
+  readonly root: HTMLElement;
+  readonly valueEl: HTMLElement;
+}
+
+export function createStat(
+  labelText: string,
+  valueId: string,
+  initialValue = '0',
+): StatElements {
+  const root = el('div', 'game-stat');
+  const valueEl = el('span', 'game-stat-value', initialValue);
+  valueEl.id = valueId;
+  root.append(el('span', 'game-stat-label', labelText), valueEl);
+  return { root, valueEl };
+}
+
+export function createControlsHint(
+  mobile: string,
+  desktop: string,
+  className = 'game-hint-text',
+): HTMLParagraphElement {
+  const hint = el('p', className);
+  hint.append(
+    el('span', 'game-controls-mobile', mobile),
+    el('span', 'game-controls-desktop', desktop),
+  );
+  return hint;
+}
