@@ -1,9 +1,15 @@
 import './minesweeper.css';
 
-import { createRng } from '../../lib/rng.ts';
+import {
+  createControlsHint,
+  createStat,
+  el,
+  isTextInput,
+} from '../../lib/dom.ts';
+import { createRng, randomSeed } from '../../lib/rng.ts';
 import type { GameContext, GameHandle } from '../types.ts';
 import {
-  chordCell,
+  applyCellGesture,
   createClock,
   createInitialState,
   finalizeWinClock,
@@ -11,10 +17,7 @@ import {
   pauseClock,
   readClockSeconds,
   recordBestTime,
-  resolveCellAction,
-  revealCell,
   startClock,
-  toggleFlag,
   type ElapsedClock,
 } from './engine.ts';
 import { findSafeHints } from './hint.ts';
@@ -36,10 +39,6 @@ const BEST_TIMES_KEY = 'best-times';
 const LONG_PRESS_MS = 380;
 const LONG_PRESS_MOVE_PX = 10;
 const SUPPRESS_WINDOW_MS = 500;
-const MIN_CELL_PX = 28;
-const MAX_CELL_PX = 44;
-const WELL_CHROME_PX = 20;
-const CELL_GAP_PX = 2;
 
 const KEY_DELTAS: Record<string, readonly [number, number]> = {
   ArrowUp: [-1, 0],
@@ -47,33 +46,6 @@ const KEY_DELTAS: Record<string, readonly [number, number]> = {
   ArrowLeft: [0, -1],
   ArrowRight: [0, 1],
 };
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) {
-    node.className = className;
-  }
-  if (text !== undefined) {
-    node.textContent = text;
-  }
-  return node;
-}
-
-function randomSeed(): number {
-  return (Date.now() ^ Math.floor(Math.random() * 0x1_0000_0000)) >>> 0;
-}
-
-function isTextInput(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement &&
-    (target.isContentEditable ||
-      target.closest('input, select, textarea') !== null)
-  );
-}
 
 interface LongPressSession {
   pointerId: number;
@@ -115,18 +87,18 @@ export function mountMinesweeper(
   let cellEls: HTMLButtonElement[] = [];
 
   // DOM skeleton
-  const root = el('div', 'ms-root');
+  const root = el('div', 'game-root ms-root');
 
   const statusAnnouncer = el('p', 'sr-only');
   statusAnnouncer.setAttribute('role', 'status');
   statusAnnouncer.setAttribute('aria-live', 'polite');
 
-  const tabs = el('div', 'ms-tabs');
+  const tabs = el('div', 'segmented');
   tabs.setAttribute('role', 'tablist');
   tabs.setAttribute('aria-label', 'Difficulty');
   const tabButtons = new Map<Difficulty, HTMLButtonElement>();
   for (const diff of DIFFICULTIES) {
-    const btn = el('button', 'ms-tab', DIFFICULTY_LABELS[diff]);
+    const btn = el('button', 'segmented-btn ms-tab', DIFFICULTY_LABELS[diff]);
     btn.type = 'button';
     btn.id = `ms-tab-${diff}`;
     btn.setAttribute('role', 'tab');
@@ -143,27 +115,20 @@ export function mountMinesweeper(
     tabs.append(btn);
   }
 
-  const hud = el('div', 'ms-hud');
-  const stats = el('div', 'ms-stats');
+  const hud = el('div', 'game-hud');
+  const stats = el('div', 'game-stats');
 
-  const minesBox = el('div', 'ms-stat');
-  const minesValue = el('span', 'ms-stat-value', String(state.mineCount));
-  minesValue.id = 'ms-mines';
-  minesBox.append(el('span', 'ms-stat-label', 'Mines'), minesValue);
+  const minesStat = createStat('Mines', 'ms-mines', String(state.mineCount));
+  const timeStat = createStat('Time', 'ms-time', '0s');
+  const bestStat = createStat('Best', 'ms-best', '--');
+  const minesValue = minesStat.valueEl;
+  const timeValue = timeStat.valueEl;
+  const bestBox = bestStat.root;
+  const bestValue = bestStat.valueEl;
 
-  const timeBox = el('div', 'ms-stat');
-  const timeValue = el('span', 'ms-stat-value', '0s');
-  timeValue.id = 'ms-time';
-  timeBox.append(el('span', 'ms-stat-label', 'Time'), timeValue);
+  stats.append(minesStat.root, timeStat.root, bestBox);
 
-  const bestBox = el('div', 'ms-stat');
-  const bestValue = el('span', 'ms-stat-value', '--');
-  bestValue.id = 'ms-best';
-  bestBox.append(el('span', 'ms-stat-label', 'Best'), bestValue);
-
-  stats.append(minesBox, timeBox, bestBox);
-
-  const hudActions = el('div', 'ms-hud-actions');
+  const hudActions = el('div', 'game-hud-actions');
   const hintBtn = el('button', 'icon-btn', 'Hint');
   hintBtn.type = 'button';
   hintBtn.id = 'ms-hint-btn';
@@ -180,15 +145,15 @@ export function mountMinesweeper(
   banner.hidden = true;
   const bannerCopy = el('div', 'ms-banner-copy');
   const bannerText = el('span', 'ms-banner-text');
-  const bannerBadge = el('span', 'ms-banner-badge', 'New Best');
+  const bannerBadge = el('span', 'pill-badge', 'New Best');
   bannerBadge.hidden = true;
   bannerCopy.append(bannerText, bannerBadge);
-  const playAgainBtn = el('button', 'ms-primary-btn', 'Play Again');
+  const playAgainBtn = el('button', 'primary-btn ms-primary-btn', 'Play Again');
   playAgainBtn.type = 'button';
   playAgainBtn.id = 'ms-play-again-btn';
   banner.append(bannerCopy, playAgainBtn);
 
-  const boardSlot = el('div', 'ms-board-slot');
+  const boardSlot = el('div', 'game-board-slot');
   const boardWell = el('div', 'ms-board-well');
   const gridEl = el('div', 'ms-grid');
   gridEl.setAttribute('role', 'grid');
@@ -196,32 +161,23 @@ export function mountMinesweeper(
   boardWell.append(gridEl);
   boardSlot.append(boardWell);
 
-  const modeBar = el('div', 'ms-mode-bar');
+  const modeBar = el('div', 'segmented');
   modeBar.setAttribute('role', 'group');
   modeBar.setAttribute('aria-label', 'Input mode');
-  const digBtn = el('button', 'ms-mode-btn', 'Dig');
+  const digBtn = el('button', 'segmented-btn ms-mode-btn', 'Dig');
   digBtn.type = 'button';
   digBtn.id = 'ms-mode-dig';
   digBtn.setAttribute('aria-keyshortcuts', 'd');
-  const flagBtn = el('button', 'ms-mode-btn', 'Flag');
+  const flagBtn = el('button', 'segmented-btn ms-mode-btn', 'Flag');
   flagBtn.type = 'button';
   flagBtn.id = 'ms-mode-flag';
   flagBtn.dataset['mode'] = 'flag';
   flagBtn.setAttribute('aria-keyshortcuts', 'f');
   modeBar.append(digBtn, flagBtn);
 
-  const hintText = el('p', 'ms-hint-text');
-  hintText.append(
-    el(
-      'span',
-      'game-controls-mobile',
-      'Tap: active mode • Hold: opposite • Tap number to chord',
-    ),
-    el(
-      'span',
-      'game-controls-desktop',
-      'D / F Dig & Flag • Right-click opposite • Click number to chord • H hint • R new',
-    ),
+  const hintText = createControlsHint(
+    'Tap: active mode • Hold: opposite • Tap number to chord',
+    'D / F Dig & Flag • Right-click opposite • Click number to chord • H hint • R new',
   );
 
   root.append(statusAnnouncer, tabs, hud, banner, boardSlot, modeBar, hintText);
@@ -283,21 +239,9 @@ export function mountMinesweeper(
     }
   };
 
-  const updateCellSize = (): void => {
-    const availW = Math.max(0, boardSlot.clientWidth - WELL_CHROME_PX);
-    const availH = Math.max(0, boardSlot.clientHeight - WELL_CHROME_PX);
-    if (availW === 0 || availH === 0) return;
-    const fitW = (availW - (state.cols - 1) * CELL_GAP_PX) / state.cols;
-    const fitH = (availH - (state.rows - 1) * CELL_GAP_PX) / state.rows;
-    const size = Math.max(
-      MIN_CELL_PX,
-      Math.min(MAX_CELL_PX, Math.floor(Math.min(fitW, fitH))),
-    );
-    gridEl.style.setProperty('--ms-cell-size', `${size}px`);
-  };
-
   const buildGrid = (): void => {
-    gridEl.style.gridTemplateColumns = `repeat(${state.cols}, var(--ms-cell-size, 32px))`;
+    gridEl.style.setProperty('--ms-cols', String(state.cols));
+    gridEl.style.setProperty('--ms-rows', String(state.rows));
     gridEl.setAttribute(
       'aria-label',
       `Minesweeper ${state.rows} by ${state.cols} board`,
@@ -314,7 +258,6 @@ export function mountMinesweeper(
       fragment.append(btn);
     }
     gridEl.replaceChildren(fragment);
-    updateCellSize();
   };
 
   const renderCells = (): void => {
@@ -386,7 +329,7 @@ export function mountMinesweeper(
     timeValue.textContent = `${clock.elapsedSec}s`;
     const best = bestTimes[difficulty];
     bestValue.textContent = best !== undefined ? `${best}s` : '--';
-    bestBox.classList.toggle('is-hint-disabled', hintUsed);
+    bestBox.classList.toggle('is-disabled', hintUsed);
     bestBox.title = hintUsed ? 'Best time disabled after using a hint' : '';
 
     hintBtn.disabled = state.status !== 'playing';
@@ -402,11 +345,11 @@ export function mountMinesweeper(
       playAgainBtn.hidden = false;
       if (isNewBestTime) {
         bannerBadge.hidden = false;
-        bannerBadge.className = 'ms-banner-badge';
+        bannerBadge.className = 'pill-badge';
         bannerBadge.textContent = 'New Best';
       } else if (hintUsed) {
         bannerBadge.hidden = false;
-        bannerBadge.className = 'ms-banner-badge is-muted';
+        bannerBadge.className = 'pill-badge is-muted';
         bannerBadge.textContent = 'Hint used';
       } else {
         bannerBadge.hidden = true;
@@ -469,37 +412,32 @@ export function mountMinesweeper(
     }
   };
 
-  const applyMove = (next: MinesweeperState, vibrateMs: number): void => {
-    if (next === state) return;
-    const prevStatus = state.status;
-    const prevRevealed = state.revealedCount;
-    hintCells.clear();
-    hintNotice = null;
-    statusAnnouncer.textContent = '';
-    state = next;
-    handleTransition(prevStatus);
-    if (state.status === 'playing' && state.revealedCount > prevRevealed) {
-      context.audio.playTurn();
-      context.audio.vibrate(vibrateMs);
-    }
-    renderAll();
-  };
-
-  const performHiddenAction = (
+  const performGesture = (
     index: number,
     gesture: CellGesture,
     digVibrateMs: number,
   ): void => {
-    if (resolveCellAction(mode, gesture) === 'flag') {
-      const next = toggleFlag(state, index);
-      if (next === state) return;
-      state = next;
+    const next = applyCellGesture(state, index, mode, gesture, rng);
+    if (next === state) return;
+    const prevStatus = state.status;
+    const prevRevealed = state.revealedCount;
+    const isFlagOnly =
+      next.status === prevStatus && next.revealedCount === prevRevealed;
+    state = next;
+    if (isFlagOnly) {
       context.audio.playTurn();
       context.audio.vibrate(10);
-      renderAll();
     } else {
-      applyMove(revealCell(state, index, rng), digVibrateMs);
+      hintCells.clear();
+      hintNotice = null;
+      statusAnnouncer.textContent = '';
+      handleTransition(prevStatus);
+      if (state.status === 'playing' && state.revealedCount > prevRevealed) {
+        context.audio.playTurn();
+        context.audio.vibrate(digVibrateMs);
+      }
     }
+    renderAll();
   };
 
   const abortLongPress = (): void => {
@@ -578,18 +516,10 @@ export function mountMinesweeper(
     'click',
     (e: MouseEvent) => {
       const idx = cellIndexFromEvent(e.target);
-      if (idx === null) return;
-      if (isSuppressed(idx)) {
-        return;
-      }
+      if (idx === null || isSuppressed(idx)) return;
       setFocusedIndex(idx);
-      const cell = state.cells[idx];
-      if (!cell) return;
-      if (cell.revealed && cell.adjacentMines > 0) {
-        applyMove(chordCell(state, idx), 6);
-      } else {
-        performHiddenAction(idx, 'tap', 4);
-      }
+      const isChord = Boolean(state.cells[idx]?.revealed);
+      performGesture(idx, 'tap', isChord ? 6 : 4);
     },
     opts,
   );
@@ -602,11 +532,9 @@ export function mountMinesweeper(
       e.preventDefault();
       cancelLongPress();
       // Android Chrome fires contextmenu shortly after our 380ms touch long-press.
-      if (isSuppressed(idx)) {
-        return;
-      }
+      if (isSuppressed(idx)) return;
       setFocusedIndex(idx);
-      performHiddenAction(idx, 'hold', 4);
+      performGesture(idx, 'hold', 4);
     },
     opts,
   );
@@ -638,7 +566,7 @@ export function mountMinesweeper(
           until: Number.POSITIVE_INFINITY,
         };
         setFocusedIndex(idx);
-        performHiddenAction(idx, 'hold', 10);
+        performGesture(idx, 'hold', 10);
       }, LONG_PRESS_MS);
       longPress = {
         pointerId,
@@ -765,9 +693,6 @@ export function mountMinesweeper(
     opts,
   );
 
-  const resizeObserver = new ResizeObserver(updateCellSize);
-  resizeObserver.observe(boardSlot);
-
   buildGrid();
   renderAll();
 
@@ -775,7 +700,6 @@ export function mountMinesweeper(
     unmount(): void {
       stopTimer();
       cancelLongPress();
-      resizeObserver.disconnect();
       abortController.abort();
     },
   };

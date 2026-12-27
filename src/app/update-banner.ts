@@ -1,3 +1,4 @@
+import { el } from '../lib/dom';
 import type { PwaUpdateSnapshot } from '../lib/pwa-updater';
 
 export interface UpdateBannerHandlers {
@@ -8,21 +9,6 @@ export interface UpdateBannerHandlers {
 export interface UpdateBannerHandle {
   update(snapshot: PwaUpdateSnapshot): void;
   unmount(): void;
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) {
-    node.className = className;
-  }
-  if (text !== undefined) {
-    node.textContent = text;
-  }
-  return node;
 }
 
 export function mountUpdateBanner(

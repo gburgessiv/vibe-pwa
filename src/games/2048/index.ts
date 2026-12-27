@@ -1,22 +1,6 @@
+import { svgEl } from '../../lib/dom.ts';
 import type { GameModule } from '../types.ts';
 import { mount2048 } from './view.ts';
-
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
-function svgEl<K extends keyof SVGElementTagNameMap>(
-  tag: K,
-  attrs: Record<string, string | number>,
-  text?: string,
-): SVGElementTagNameMap[K] {
-  const node = document.createElementNS(SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    node.setAttribute(k, String(v));
-  }
-  if (text !== undefined) {
-    node.textContent = text;
-  }
-  return node;
-}
 
 function create2048Preview(): SVGElement {
   const svg = svgEl('svg', { viewBox: '0 0 320 200', 'aria-hidden': 'true' });

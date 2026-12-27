@@ -3,11 +3,9 @@ import { encodeBlocks } from './format.ts';
 import {
   MAX_PACKED_PIECES,
   buildPieceMeta,
-  cellIndex,
-  fillOccupancy,
   packKey,
   solvePuzzle,
-  type PieceMeta,
+  visitNeighbors,
 } from './solver.ts';
 import {
   BOARD_SIZE,
@@ -177,41 +175,6 @@ function hasExitRowVerticalBlocker(blocks: readonly Block[]): boolean {
     }
   }
   return false;
-}
-
-/**
- * Visits reachable neighbor state keys in place without allocating Uint8Arrays
- * for already-visited states.
- */
-function visitNeighbors(
-  meta: readonly PieceMeta[],
-  current: Uint8Array,
-  occupied: Uint8Array,
-  useNumericKey: boolean,
-  onCandidate: (key: number | string) => boolean,
-): void {
-  fillOccupancy(meta, current, occupied);
-  for (let i = 0; i < meta.length; i += 1) {
-    const piece = meta[i];
-    const pos = current[i];
-    if (!piece || pos === undefined) continue;
-
-    for (let next = pos - 1; next >= 0; next -= 1) {
-      if (occupied[cellIndex(piece, next)] !== 0) break;
-      current[i] = next;
-      const keepGoing = onCandidate(packKey(current, useNumericKey));
-      current[i] = pos;
-      if (!keepGoing) return;
-    }
-
-    for (let next = pos + 1; next <= piece.maxPos; next += 1) {
-      if (occupied[cellIndex(piece, next + piece.length - 1)] !== 0) break;
-      current[i] = next;
-      const keepGoing = onCandidate(packKey(current, useNumericKey));
-      current[i] = pos;
-      if (!keepGoing) return;
-    }
-  }
 }
 
 interface CandidateMatch {

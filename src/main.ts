@@ -7,15 +7,16 @@ import { mountUpdateBanner } from './app/update-banner';
 import { GAMES, getGameById } from './games/registry';
 import type { GameHandle } from './games/types';
 import { createAudioFeedback } from './lib/audio';
+import { el } from './lib/dom';
 import { registerPwa } from './lib/pwa';
 import { createStore } from './lib/storage';
 
 function requireRoot(): HTMLElement {
-  const el = document.getElementById('app');
-  if (!el) {
+  const rootEl = document.getElementById('app');
+  if (!rootEl) {
     throw new Error('Root #app element not found');
   }
-  return el;
+  return rootEl;
 }
 
 const root = requireRoot();
@@ -71,33 +72,25 @@ function renderGameShell(gameId: string): void {
   }
   currentRouteKind = 'game';
 
-  const shell = document.createElement('div');
-  shell.className = 'game-shell';
+  const shell = el('div', 'game-shell');
+  const topbar = el('header', 'game-topbar');
 
-  const topbar = document.createElement('header');
-  topbar.className = 'game-topbar';
-
-  const backBtn = document.createElement('button');
+  const backBtn = el('button', 'icon-btn');
   backBtn.type = 'button';
   backBtn.id = 'back-to-hub';
-  backBtn.className = 'icon-btn';
   backBtn.setAttribute('aria-label', 'Back to games');
-  const backLabel = document.createElement('span');
-  backLabel.textContent = 'Games';
-  backBtn.append(createBackIcon(), backLabel);
+  backBtn.append(createBackIcon(), el('span', undefined, 'Games'));
   backBtn.addEventListener('click', () => {
     navigate({ kind: 'hub' });
   });
 
-  const title = document.createElement('h1');
-  title.className = 'game-topbar-title';
-  title.textContent = game.title;
+  topbar.append(
+    backBtn,
+    el('h1', 'game-topbar-title', game.title),
+    createSoundToggleButton(store),
+  );
 
-  topbar.append(backBtn, title, createSoundToggleButton(store));
-
-  const stage = document.createElement('main');
-  stage.className = 'game-stage';
-
+  const stage = el('main', 'game-stage');
   shell.append(topbar, stage);
   root.replaceChildren(shell);
 

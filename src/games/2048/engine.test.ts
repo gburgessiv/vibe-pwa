@@ -26,14 +26,9 @@ function stateFromValues(
     throw new Error(`Expected ${CELL_COUNT} values`);
   }
   let nextId = 1;
-  const board: (Tile | null)[] = values.map((value, i) => {
+  const board: (Tile | null)[] = values.map((value) => {
     if (value === 0) return null;
-    const tile: Tile = {
-      id: nextId,
-      value,
-      row: Math.floor(i / GRID_SIZE),
-      col: i % GRID_SIZE,
-    };
+    const tile: Tile = { id: nextId, value };
     nextId += 1;
     return tile;
   });
@@ -53,15 +48,6 @@ function countTiles(state: Game2048State): number {
   return state.board.filter((tile) => tile !== null).length;
 }
 
-function assertBoardCoords(state: Game2048State): void {
-  for (let i = 0; i < CELL_COUNT; i += 1) {
-    const tile = state.board[i];
-    if (!tile) continue;
-    expect(tile.row).toBe(Math.floor(i / GRID_SIZE));
-    expect(tile.col).toBe(i % GRID_SIZE);
-  }
-}
-
 describe('2048 engine', () => {
   it('spawns two initial tiles deterministically with valid metadata', () => {
     const a = createInitialState(createRng(123));
@@ -74,7 +60,6 @@ describe('2048 engine', () => {
     expect(new Set(tiles.map((t) => t.id))).toEqual(new Set([1, 2]));
     expect(tiles.every((t) => t.isNew === true)).toBe(true);
     expect(tiles.every((t) => t.value === 2 || t.value === 4)).toBe(true);
-    assertBoardCoords(a);
     expect(a.board.map((t) => t?.value ?? 0)).toEqual(
       b.board.map((t) => t?.value ?? 0),
     );
@@ -115,7 +100,6 @@ describe('2048 engine', () => {
     expect(slid.score).toBe(0);
     expect(countTiles(slid)).toBe(2);
     expect(slid.board.filter((t) => t?.isNew === true)).toHaveLength(1);
-    assertBoardCoords(slid);
 
     // [2,2,2,2] left -> [4,4,0,0] with freshly minted unique merged IDs
     const s1 = stateFromValues([
@@ -371,9 +355,6 @@ describe('2048 engine', () => {
     expect(restored?.board.map((t) => t?.value ?? 0)).toEqual(
       original.board.map((t) => t?.value ?? 0),
     );
-    if (restored) {
-      assertBoardCoords(restored);
-    }
 
     // Non-winning restore sets won: false; unacknowledged 2048 keeps won: true, wonAcknowledged: false
     const nonWin = deserializeState(

@@ -1,17 +1,18 @@
 import { getNeighborIndices } from './engine.ts';
 import type { MinesweeperState } from './types.ts';
 
-interface Clue {
-  readonly neighbors: readonly number[];
-  readonly totalMines: number;
-}
+const UNKNOWN = 0;
+const SAFE = 1;
+const MINE = 2;
 
-interface ReducedClue {
-  readonly unknowns: ReadonlySet<number>;
-  readonly remainingMines: number;
-}
-
+type MarkValue = typeof SAFE | typeof MINE;
 type MarkResult = 'added' | 'unchanged' | 'contradiction';
+
+interface ActiveClue {
+  readonly cells: number[];
+  mines: number;
+  readonly global?: boolean;
+}
 
 /**
  * Deduces all unrevealed cells that are guaranteed safe using visible revealed
@@ -19,10 +20,10 @@ type MarkResult = 'added' | 'unchanged' | 'contradiction';
  *
  * Uses fixed-point propagation over:
  * 1. Single-clue forced-mine / forced-safe rules (including revealed 0s with
- *    hidden neighbors, such as wrong flags skipped by flood-reveal)
- * 2. Pairwise overlapping-clue subtraction (covers 1-1, 1-2, 1-2-1, 1-2-2-1,
- *    and general subset/overlap differences)
- * 3. Global remaining mine-count exhaustion
+ *    hidden neighbors, such as wrong flags skipped by flood-reveal) and global
+ *    remaining mine-count exhaustion
+ * 2. Pairwise overlapping local-clue subtraction (covers 1-1, 1-2, 1-2-1,
+ *    1-2-2-1, and general subset/overlap differences)
  */
 export function findSafeHints(state: MinesweeperState): number[] {
   if (
@@ -38,7 +39,7 @@ export function findSafeHints(state: MinesweeperState): number[] {
     return [];
   }
 
-  const clues: Clue[] = [];
+  const clues: ActiveClue[] = [];
   const unrevealed: number[] = [];
 
   for (const [i, cell] of state.cells.entries()) {
@@ -61,189 +62,107 @@ export function findSafeHints(state: MinesweeperState): number[] {
       return [];
     }
     if (hiddenNeighbors.length > 0) {
-      clues.push({
-        neighbors: hiddenNeighbors,
-        totalMines: cell.adjacentMines,
-      });
+      clues.push({ cells: hiddenNeighbors, mines: cell.adjacentMines });
     }
   }
 
   if (unrevealed.length === 0) {
     return [];
   }
+  clues.push({ cells: unrevealed, mines: state.mineCount, global: true });
 
-  const knownMines = new Set<number>();
-  const knownSafe = new Set<number>();
-
-  const markAll = (
-    indices: Iterable<number>,
-    target: Set<number>,
-    opposite: ReadonlySet<number>,
-  ): MarkResult => {
+  const total = state.cells.length;
+  const marks = new Uint8Array(total);
+  const mark = (cells: readonly number[], value: MarkValue): MarkResult => {
     let added = false;
-    for (const idx of indices) {
-      if (opposite.has(idx)) {
-        return 'contradiction';
+    for (const idx of cells) {
+      const prev = marks[idx];
+      if (prev !== UNKNOWN) {
+        if (prev !== value) return 'contradiction';
+        continue;
       }
-      if (!target.has(idx)) {
-        target.add(idx);
-        added = true;
-      }
+      marks[idx] = value;
+      added = true;
     }
     return added ? 'added' : 'unchanged';
   };
 
-  const reduceClues = (): ReducedClue[] | null => {
-    const active: ReducedClue[] = [];
-    for (const clue of clues) {
-      let minesFound = 0;
-      const unknowns = new Set<number>();
-      for (const n of clue.neighbors) {
-        if (knownMines.has(n)) {
-          minesFound += 1;
-        } else if (!knownSafe.has(n)) {
-          unknowns.add(n);
-        }
-      }
-      const remainingMines = clue.totalMines - minesFound;
-      if (remainingMines < 0 || remainingMines > unknowns.size) {
-        return null;
-      }
-      if (unknowns.size > 0) {
-        active.push({ unknowns, remainingMines });
-      }
-    }
-    return active;
-  };
-
   let changed = true;
+
   while (changed) {
     changed = false;
 
-    // Pass 1: single-clue forced safes and forced mines to fixed point.
-    let active = reduceClues();
-    if (active === null) {
-      return [];
-    }
-    for (;;) {
-      let singleChanged = false;
-      for (const clue of active) {
-        if (clue.remainingMines === 0) {
-          const res = markAll(clue.unknowns, knownSafe, knownMines);
-          if (res === 'contradiction') return [];
-          if (res === 'added') {
-            singleChanged = true;
-            changed = true;
-          }
-        } else if (clue.remainingMines === clue.unknowns.size) {
-          const res = markAll(clue.unknowns, knownMines, knownSafe);
-          if (res === 'contradiction') return [];
-          if (res === 'added') {
-            singleChanged = true;
-            changed = true;
-          }
+    // Pass 1: reduce clues in place, validate bounds, and apply forced single-clue & global deductions.
+    let write = 0;
+    for (const clue of clues) {
+      let nextWrite = 0;
+      for (const idx of clue.cells) {
+        const m = marks[idx];
+        if (m === MINE) {
+          clue.mines -= 1;
+        } else if (m === UNKNOWN) {
+          clue.cells[nextWrite] = idx;
+          nextWrite += 1;
         }
       }
-      if (!singleChanged) break;
-      const next = reduceClues();
-      if (next === null) {
+      clue.cells.length = nextWrite;
+
+      if (clue.mines < 0 || clue.mines > nextWrite) {
         return [];
       }
-      active = next;
-    }
-
-    // Pass 2: pairwise overlapping-clue difference rules (reusing `active`).
-    const cluesByCell = new Map<number, number[]>();
-    for (const [ci, clue] of active.entries()) {
-      for (const u of clue.unknowns) {
-        const list = cluesByCell.get(u);
-        if (list) {
-          list.push(ci);
-        } else {
-          cluesByCell.set(u, [ci]);
-        }
+      if (nextWrite === 0) {
+        continue;
       }
-    }
-
-    const seenPairs = new Set<number>();
-    const clueCount = active.length;
-    for (const list of cluesByCell.values()) {
-      for (let i = 0; i < list.length; i += 1) {
-        const aIdx = list[i];
-        if (aIdx === undefined) continue;
-        for (let j = i + 1; j < list.length; j += 1) {
-          const bIdx = list[j];
-          if (bIdx === undefined) continue;
-          const pairKey = aIdx * clueCount + bIdx;
-          if (seenPairs.has(pairKey)) continue;
-          seenPairs.add(pairKey);
-
-          const a = active[aIdx];
-          const b = active[bIdx];
-          if (!a || !b) continue;
-
-          const onlyA: number[] = [];
-          for (const u of a.unknowns) {
-            if (!b.unknowns.has(u)) {
-              onlyA.push(u);
-            }
-          }
-          const onlyB: number[] = [];
-          for (const u of b.unknowns) {
-            if (!a.unknowns.has(u)) {
-              onlyB.push(u);
-            }
-          }
-
-          const diff = b.remainingMines - a.remainingMines;
-          if (diff > onlyB.length || -diff > onlyA.length) {
-            return [];
-          }
-          if (onlyA.length === 0 && onlyB.length === 0) continue;
-
-          if (diff === onlyB.length) {
-            const mineRes = markAll(onlyB, knownMines, knownSafe);
-            if (mineRes === 'contradiction') return [];
-            const safeRes = markAll(onlyA, knownSafe, knownMines);
-            if (safeRes === 'contradiction') return [];
-            if (mineRes === 'added' || safeRes === 'added') changed = true;
-          } else if (-diff === onlyA.length) {
-            const mineRes = markAll(onlyA, knownMines, knownSafe);
-            if (mineRes === 'contradiction') return [];
-            const safeRes = markAll(onlyB, knownSafe, knownMines);
-            if (safeRes === 'contradiction') return [];
-            if (mineRes === 'added' || safeRes === 'added') changed = true;
-          }
-        }
+      if (clue.mines === 0 || clue.mines === nextWrite) {
+        const res = mark(clue.cells, clue.mines === 0 ? SAFE : MINE);
+        if (res === 'contradiction') return [];
+        if (res === 'added') changed = true;
+        continue;
       }
+      clues[write] = clue;
+      write += 1;
     }
+    clues.length = write;
 
     if (changed) continue;
 
-    // Pass 3: global remaining mine count.
-    const remainingTotalMines = state.mineCount - knownMines.size;
-    if (remainingTotalMines < 0) {
-      return [];
-    }
-    const remainingUnknowns: number[] = [];
-    for (const u of unrevealed) {
-      if (!knownMines.has(u) && !knownSafe.has(u)) {
-        remainingUnknowns.push(u);
+    // Pass 2: pairwise overlapping local-clue difference rules (skip global clue; local clues have <= 8 cells).
+    for (let i = 0; i < clues.length; i += 1) {
+      const a = clues[i];
+      if (!a || a.global) continue;
+      for (let j = i + 1; j < clues.length; j += 1) {
+        const b = clues[j];
+        if (!b || b.global) continue;
+        if (!b.cells.some((u) => a.cells.includes(u))) continue;
+
+        const onlyB = b.cells.filter((u) => !a.cells.includes(u));
+        const onlyA = a.cells.filter((u) => !b.cells.includes(u));
+
+        const diff = b.mines - a.mines;
+        if (diff > onlyB.length || -diff > onlyA.length) {
+          return [];
+        }
+        if (onlyA.length === 0 && onlyB.length === 0) continue;
+        if (diff !== onlyB.length && -diff !== onlyA.length) continue;
+
+        const [mines, safes] =
+          diff === onlyB.length ? [onlyB, onlyA] : [onlyA, onlyB];
+        const mineRes = mark(mines, MINE);
+        if (mineRes === 'contradiction') return [];
+        const safeRes = mark(safes, SAFE);
+        if (safeRes === 'contradiction') return [];
+        if (mineRes === 'added' || safeRes === 'added') {
+          changed = true;
+        }
       }
-    }
-    if (remainingTotalMines > remainingUnknowns.length) {
-      return [];
-    }
-    if (remainingTotalMines === 0) {
-      const res = markAll(remainingUnknowns, knownSafe, knownMines);
-      if (res === 'contradiction') return [];
-      if (res === 'added') changed = true;
-    } else if (remainingTotalMines === remainingUnknowns.length) {
-      const res = markAll(remainingUnknowns, knownMines, knownSafe);
-      if (res === 'contradiction') return [];
-      if (res === 'added') changed = true;
     }
   }
 
-  return [...knownSafe].sort((a, b) => a - b);
+  const result: number[] = [];
+  for (let i = 0; i < total; i += 1) {
+    if (marks[i] === SAFE) {
+      result.push(i);
+    }
+  }
+  return result;
 }

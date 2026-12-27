@@ -14,16 +14,12 @@ import {
 const MAX_TILE_VALUE = 2 ** 17;
 const MAX_PERSISTED_SCORE = 1_000_000_000;
 
-function cellIndex(row: number, col: number): number {
-  return row * GRID_SIZE + col;
-}
-
 function emptyBoard(): (Tile | null)[] {
   return new Array<Tile | null>(CELL_COUNT).fill(null);
 }
 
-function stripTileFlags(tile: Tile): Tile {
-  return { id: tile.id, value: tile.value, row: tile.row, col: tile.col };
+function hasWon(board: readonly (Tile | null)[]): boolean {
+  return board.some((tile) => tile !== null && tile.value >= WIN_VALUE);
 }
 
 function spawnTile(
@@ -44,28 +40,23 @@ function spawnTile(
   if (chosen === undefined) {
     return { board, nextId };
   }
-  const row = Math.floor(chosen / GRID_SIZE);
-  const col = chosen % GRID_SIZE;
   const value = rng.nextInt(10) === 0 ? 4 : 2;
-  board[chosen] = { id: nextId, value, row, col, isNew: true };
+  board[chosen] = { id: nextId, value, isNew: true };
   return { board, nextId: nextId + 1 };
 }
 
 export function canMove(board: readonly (Tile | null)[]): boolean {
-  for (let r = 0; r < GRID_SIZE; r += 1) {
-    for (let c = 0; c < GRID_SIZE; c += 1) {
-      const tile = board[cellIndex(r, c)];
-      if (!tile) {
-        return true;
-      }
-      if (c + 1 < GRID_SIZE) {
-        const right = board[cellIndex(r, c + 1)];
-        if (right && right.value === tile.value) return true;
-      }
-      if (r + 1 < GRID_SIZE) {
-        const down = board[cellIndex(r + 1, c)];
-        if (down && down.value === tile.value) return true;
-      }
+  for (let i = 0; i < CELL_COUNT; i += 1) {
+    const tile = board[i];
+    if (!tile) return true;
+    if (i % GRID_SIZE < GRID_SIZE - 1 && board[i + 1]?.value === tile.value) {
+      return true;
+    }
+    if (
+      i + GRID_SIZE < CELL_COUNT &&
+      board[i + GRID_SIZE]?.value === tile.value
+    ) {
+      return true;
     }
   }
   return false;
@@ -85,23 +76,14 @@ export function createInitialState(rng: SeededRng): Game2048State {
   };
 }
 
-function lineCoords(
-  lineIndex: number,
+function lineSpec(
+  line: number,
   direction: Direction,
-): readonly (readonly [number, number])[] {
-  const coords: [number, number][] = [];
-  for (let i = 0; i < GRID_SIZE; i += 1) {
-    if (direction === 'left') {
-      coords.push([lineIndex, i]);
-    } else if (direction === 'right') {
-      coords.push([lineIndex, GRID_SIZE - 1 - i]);
-    } else if (direction === 'up') {
-      coords.push([i, lineIndex]);
-    } else {
-      coords.push([GRID_SIZE - 1 - i, lineIndex]);
-    }
-  }
-  return coords;
+): readonly [start: number, step: number] {
+  if (direction === 'left') return [line * GRID_SIZE, 1];
+  if (direction === 'right') return [line * GRID_SIZE + GRID_SIZE - 1, -1];
+  if (direction === 'up') return [line, GRID_SIZE];
+  return [(GRID_SIZE - 1) * GRID_SIZE + line, -GRID_SIZE];
 }
 
 export function move(
@@ -116,14 +98,12 @@ export function move(
   const nextBoard = emptyBoard();
   let nextId = state.nextId;
   let scoreGain = 0;
-  let changed = false;
-  let reachedWin = state.won;
 
   for (let line = 0; line < GRID_SIZE; line += 1) {
-    const coords = lineCoords(line, direction);
+    const [start, step] = lineSpec(line, direction);
     const items: Tile[] = [];
-    for (const [r, c] of coords) {
-      const tile = state.board[cellIndex(r, c)];
+    for (let i = 0; i < GRID_SIZE; i += 1) {
+      const tile = state.board[start + i * step];
       if (tile) {
         items.push(tile);
       }
@@ -134,51 +114,32 @@ export function move(
     while (readIdx < items.length) {
       const first = items[readIdx];
       const second = items[readIdx + 1];
-      const target = coords[writeIdx];
-      if (!first || !target) break;
-      const [toRow, toCol] = target;
+      if (!first) break;
+      const dest = start + writeIdx * step;
 
       if (second && second.value === first.value) {
         const mergedValue = first.value * 2;
         scoreGain += mergedValue;
-        if (mergedValue >= WIN_VALUE) {
-          reachedWin = true;
-        }
-        nextBoard[cellIndex(toRow, toCol)] = {
-          id: nextId,
-          value: mergedValue,
-          row: toRow,
-          col: toCol,
-          merged: true,
-        };
+        nextBoard[dest] = { id: nextId, value: mergedValue, merged: true };
         nextId += 1;
-        changed = true;
         readIdx += 2;
       } else {
-        if (first.row !== toRow || first.col !== toCol) {
-          changed = true;
-        }
-        nextBoard[cellIndex(toRow, toCol)] = {
-          id: first.id,
-          value: first.value,
-          row: toRow,
-          col: toCol,
-        };
+        nextBoard[dest] = { id: first.id, value: first.value };
         readIdx += 1;
       }
       writeIdx += 1;
     }
   }
 
-  if (!changed) {
+  if (!nextBoard.some((tile, i) => tile?.id !== state.board[i]?.id)) {
     return state;
   }
 
   const snapshot: Game2048Snapshot = {
-    board: state.board.map((tile) => (tile ? stripTileFlags(tile) : null)),
+    board: state.board.map((tile) =>
+      tile ? { id: tile.id, value: tile.value } : null,
+    ),
     score: state.score,
-    won: state.won,
-    wonAcknowledged: state.wonAcknowledged,
   };
   const history = [...state.history, snapshot].slice(-MAX_UNDO);
 
@@ -188,7 +149,7 @@ export function move(
     score: Number.isSafeInteger(state.score + scoreGain)
       ? state.score + scoreGain
       : state.score,
-    won: reachedWin,
+    won: hasWon(spawned.board),
     wonAcknowledged: state.wonAcknowledged,
     nextId: spawned.nextId,
     gameOver: !canMove(spawned.board),
@@ -204,8 +165,8 @@ export function undo(state: Game2048State): Game2048State {
   return {
     board: previous.board,
     score: previous.score,
-    won: previous.won,
-    wonAcknowledged: state.wonAcknowledged || previous.wonAcknowledged,
+    won: hasWon(previous.board),
+    wonAcknowledged: state.wonAcknowledged,
     nextId: state.nextId,
     gameOver: !canMove(previous.board),
     history: state.history.slice(0, -1),
@@ -272,7 +233,6 @@ export function deserializeState(raw: string | null): Game2048State | null {
     const board = emptyBoard();
     let nextId = 1;
     let tileCount = 0;
-    let won = false;
     for (let i = 0; i < CELL_COUNT; i += 1) {
       const value: unknown = obj['cells'][i];
       if (value === 0) {
@@ -281,14 +241,9 @@ export function deserializeState(raw: string | null): Game2048State | null {
       if (typeof value !== 'number' || !isValidTileValue(value)) {
         return null;
       }
-      const row = Math.floor(i / GRID_SIZE);
-      const col = i % GRID_SIZE;
-      board[i] = { id: nextId, value, row, col };
+      board[i] = { id: nextId, value };
       nextId += 1;
       tileCount += 1;
-      if (value >= WIN_VALUE) {
-        won = true;
-      }
     }
 
     if (tileCount < 2) {
@@ -298,7 +253,7 @@ export function deserializeState(raw: string | null): Game2048State | null {
     return {
       board,
       score: obj['score'],
-      won,
+      won: hasWon(board),
       wonAcknowledged: obj['wonAcknowledged'],
       nextId,
       gameOver: !canMove(board),

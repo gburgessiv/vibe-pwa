@@ -208,70 +208,26 @@ export function startGame(state: SnakeState): SnakeState {
   return { ...state, status: 'playing' };
 }
 
-export function queueDirection(
-  state: SnakeState,
-  next: Direction,
-  allowSameAsCurrent = false,
-): SnakeState {
-  if (state.status === 'ready') {
-    if (isOppositeDirection(next, state.direction)) {
-      return state;
-    }
-    return {
-      ...state,
-      direction: next,
-      inputQueue: next === state.direction && !allowSameAsCurrent ? [] : [next],
-      status: 'playing',
-    };
-  }
-
-  if (state.status !== 'playing') {
-    return state;
-  }
-
-  if (state.inputQueue.length >= MAX_INPUT_QUEUE) {
-    return state;
-  }
-
-  const reference =
-    state.inputQueue[state.inputQueue.length - 1] ?? state.direction;
-  if (isOppositeDirection(next, reference)) {
-    return state;
-  }
-  if (
-    next === reference &&
-    !(allowSameAsCurrent && state.inputQueue.length === 0)
-  ) {
-    return state;
-  }
-
-  return {
-    ...state,
-    inputQueue: [...state.inputQueue, next],
-  };
-}
-
-export function queueDirectionPair(
+function enqueueDirections(
   state: SnakeState,
   first: Direction,
-  second: Direction,
-  allowSameAsCurrent = false,
+  second: Direction | null,
+  allowSameAsCurrent: boolean,
 ): SnakeState {
-  if (isOppositeDirection(first, second)) {
-    return state;
-  }
-  if (first === second) {
-    return queueDirection(state, first, allowSameAsCurrent);
-  }
-
   if (state.status === 'ready') {
     if (isOppositeDirection(first, state.direction)) {
       return state;
     }
+    const inputQueue: Direction[] =
+      second !== null
+        ? [first, second]
+        : first === state.direction && !allowSameAsCurrent
+          ? []
+          : [first];
     return {
       ...state,
       direction: first,
-      inputQueue: [first, second],
+      inputQueue,
       status: 'playing',
     };
   }
@@ -283,16 +239,50 @@ export function queueDirectionPair(
     return state;
   }
 
-  const reference =
-    state.inputQueue[state.inputQueue.length - 1] ?? state.direction;
+  const reference = state.inputQueue.at(-1) ?? state.direction;
   if (isOppositeDirection(first, reference)) {
+    return state;
+  }
+  if (
+    second === null &&
+    first === reference &&
+    !(allowSameAsCurrent && state.inputQueue.length === 0)
+  ) {
     return state;
   }
 
   return {
     ...state,
-    inputQueue: [...state.inputQueue, first, second],
+    inputQueue:
+      second !== null
+        ? [...state.inputQueue, first, second]
+        : [...state.inputQueue, first],
   };
+}
+
+export function queueDirection(
+  state: SnakeState,
+  next: Direction,
+  allowSameAsCurrent = false,
+): SnakeState {
+  return enqueueDirections(state, next, null, allowSameAsCurrent);
+}
+
+export function queueDirectionPair(
+  state: SnakeState,
+  first: Direction,
+  second: Direction,
+  allowSameAsCurrent = false,
+): SnakeState {
+  if (isOppositeDirection(first, second)) {
+    return state;
+  }
+  return enqueueDirections(
+    state,
+    first,
+    first === second ? null : second,
+    allowSameAsCurrent,
+  );
 }
 
 export function toggleTurnQueue(

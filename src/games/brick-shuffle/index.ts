@@ -1,18 +1,6 @@
+import { svgEl } from '../../lib/dom.ts';
 import type { GameModule } from '../types.ts';
 import { mountBrickShuffle } from './view.ts';
-
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
-function svgEl<K extends keyof SVGElementTagNameMap>(
-  tag: K,
-  attrs: Record<string, string>,
-): SVGElementTagNameMap[K] {
-  const node = document.createElementNS(SVG_NS, tag);
-  for (const [key, value] of Object.entries(attrs)) {
-    node.setAttribute(key, value);
-  }
-  return node;
-}
 
 function createBrickShufflePreview(): SVGElement {
   const svg = svgEl('svg', {

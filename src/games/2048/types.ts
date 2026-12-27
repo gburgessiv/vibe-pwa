@@ -8,8 +8,6 @@ export type Direction = 'up' | 'down' | 'left' | 'right';
 export interface Tile {
   readonly id: number;
   readonly value: number;
-  readonly row: number;
-  readonly col: number;
   readonly merged?: boolean;
   readonly isNew?: boolean;
 }
@@ -17,11 +15,11 @@ export interface Tile {
 export interface Game2048Snapshot {
   readonly board: readonly (Tile | null)[];
   readonly score: number;
-  readonly won: boolean;
-  readonly wonAcknowledged: boolean;
 }
 
 export interface Game2048State extends Game2048Snapshot {
+  readonly won: boolean;
+  readonly wonAcknowledged: boolean;
   readonly nextId: number;
   readonly gameOver: boolean;
   readonly history: readonly Game2048Snapshot[];

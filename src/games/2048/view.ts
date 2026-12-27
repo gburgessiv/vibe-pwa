@@ -1,6 +1,12 @@
 import './2048.css';
 
-import { createRng } from '../../lib/rng.ts';
+import {
+  createControlsHint,
+  createStat,
+  el,
+  isTextInput,
+} from '../../lib/dom.ts';
+import { createRng, randomSeed } from '../../lib/rng.ts';
 import type { GameContext, GameHandle } from '../types.ts';
 import {
   continueAfterWin,
@@ -15,7 +21,6 @@ import {
   GRID_SIZE,
   type Direction,
   type Game2048State,
-  type Tile,
 } from './types.ts';
 
 const SWIPE_THRESHOLD_PX = 24;
@@ -35,40 +40,6 @@ interface SwipeSession {
   pointerId: number;
   startX: number;
   startY: number;
-  committed: boolean;
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) {
-    node.className = className;
-  }
-  if (text !== undefined) {
-    node.textContent = text;
-  }
-  return node;
-}
-
-function randomSeed(): number {
-  return (Date.now() ^ Math.floor(Math.random() * 0x1_0000_0000)) >>> 0;
-}
-
-function isTextInput(target: EventTarget | null): boolean {
-  return (
-    target instanceof Element &&
-    target.closest('input, select, textarea') !== null
-  );
-}
-
-function tileFontSize(cellPx: number, value: number): number {
-  const digits = String(value).length;
-  const factor =
-    digits <= 2 ? 0.48 : digits === 3 ? 0.4 : digits === 4 ? 0.33 : 0.27;
-  return Math.max(12, Math.floor(cellPx * factor));
 }
 
 export function mount2048(
@@ -86,26 +57,21 @@ export function mount2048(
   const tileEls = new Map<number, HTMLElement>();
 
   // DOM skeleton
-  const root = el('div', 'g2048-root');
+  const root = el('div', 'game-root g2048-root');
 
   const statusAnnouncer = el('p', 'sr-only');
   statusAnnouncer.setAttribute('role', 'status');
   statusAnnouncer.setAttribute('aria-live', 'polite');
 
-  const hud = el('div', 'g2048-hud');
-  const stats = el('div', 'g2048-stats');
-  const scoreBox = el('div', 'g2048-stat');
-  const scoreValue = el('span', 'g2048-stat-value', String(state.score));
-  scoreValue.id = 'g2048-score';
-  scoreBox.append(el('span', 'g2048-stat-label', 'Score'), scoreValue);
+  const hud = el('div', 'game-hud');
+  const stats = el('div', 'game-stats');
+  const scoreStat = createStat('Score', 'g2048-score', String(state.score));
+  const bestStat = createStat('Best', 'g2048-best', String(highScore));
+  const scoreValue = scoreStat.valueEl;
+  const bestValue = bestStat.valueEl;
+  stats.append(scoreStat.root, bestStat.root);
 
-  const bestBox = el('div', 'g2048-stat');
-  const bestValue = el('span', 'g2048-stat-value', String(highScore));
-  bestValue.id = 'g2048-best';
-  bestBox.append(el('span', 'g2048-stat-label', 'Best'), bestValue);
-  stats.append(scoreBox, bestBox);
-
-  const actions = el('div', 'g2048-actions');
+  const actions = el('div', 'game-hud-actions');
   const undoBtn = el('button', 'icon-btn', 'Undo');
   undoBtn.type = 'button';
   undoBtn.id = 'g2048-undo-btn';
@@ -115,8 +81,8 @@ export function mount2048(
   actions.append(undoBtn, newBtn);
   hud.append(stats, actions);
 
-  const boardSlot = el('div', 'g2048-board-slot');
-  const boardFrame = el('div', 'g2048-board-frame');
+  const boardSlot = el('div', 'game-board-slot');
+  const boardFrame = el('div', 'game-board-frame g2048-board-frame');
   const gridBg = el('div', 'g2048-grid-bg');
   for (let i = 0; i < CELL_COUNT; i += 1) {
     gridBg.append(el('div', 'g2048-cell'));
@@ -124,19 +90,19 @@ export function mount2048(
   const tileLayer = el('div', 'g2048-tile-layer');
   tileLayer.setAttribute('aria-label', '2048 board');
 
-  const overlay = el('div', 'g2048-overlay');
+  const overlay = el('div', 'game-overlay');
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-labelledby', 'g2048-overlay-title');
   overlay.hidden = true;
-  const overlayInner = el('div', 'g2048-overlay-inner');
-  const overlayTitle = el('h2', 'g2048-overlay-title');
+  const overlayInner = el('div', 'game-overlay-inner');
+  const overlayTitle = el('h2', 'game-overlay-title');
   overlayTitle.id = 'g2048-overlay-title';
-  const overlayMeta = el('p', 'g2048-overlay-meta');
-  const overlayActions = el('div', 'g2048-overlay-actions');
+  const overlayMeta = el('p', 'game-overlay-meta');
+  const overlayActions = el('div', 'game-overlay-actions');
   const overlaySecondaryBtn = el('button', 'icon-btn');
   overlaySecondaryBtn.type = 'button';
   overlaySecondaryBtn.id = 'g2048-overlay-secondary-btn';
-  const overlayPrimaryBtn = el('button', 'g2048-primary-btn');
+  const overlayPrimaryBtn = el('button', 'primary-btn');
   overlayPrimaryBtn.type = 'button';
   overlayPrimaryBtn.id = 'g2048-overlay-primary-btn';
   overlayActions.append(overlaySecondaryBtn, overlayPrimaryBtn);
@@ -146,18 +112,9 @@ export function mount2048(
   boardFrame.append(gridBg, tileLayer, overlay);
   boardSlot.append(boardFrame);
 
-  const hintText = el('p', 'g2048-hint-text');
-  hintText.append(
-    el(
-      'span',
-      'game-controls-mobile',
-      'Swipe the board to merge matching tiles',
-    ),
-    el(
-      'span',
-      'game-controls-desktop',
-      'Arrows / WASD slide • Z Undo • R New Game',
-    ),
+  const hintText = createControlsHint(
+    'Swipe the board to merge matching tiles',
+    'Arrows / WASD slide • Z Undo • R New Game',
   );
 
   root.append(statusAnnouncer, hud, boardSlot, hintText);
@@ -167,47 +124,32 @@ export function mount2048(
     context.setData(STATE_KEY, serializeState(state));
   };
 
-  const getLayerMetrics = () => {
-    const parsedGap = parseFloat(window.getComputedStyle(gridBg).gap);
-    const gap = Number.isFinite(parsedGap) ? parsedGap : 8;
-    const width = tileLayer.clientWidth;
-    const cellPx = Math.max(0, (width - (GRID_SIZE - 1) * gap) / GRID_SIZE);
-    return { cellPx, step: cellPx + gap };
-  };
-
-  const applyTileLayout = (
-    node: HTMLElement,
-    tile: Tile,
-    cellPx: number,
-    step: number,
-  ): void => {
-    node.style.width = `${cellPx}px`;
-    node.style.height = `${cellPx}px`;
-    node.style.fontSize = `${tileFontSize(cellPx, tile.value)}px`;
-    node.style.transform = `translate3d(${tile.col * step}px, ${tile.row * step}px, 0)`;
-  };
-
   const renderTiles = (): void => {
-    const { cellPx, step } = getLayerMetrics();
     const activeIds = new Set<number>();
 
-    for (const tile of state.board) {
+    for (let i = 0; i < CELL_COUNT; i += 1) {
+      const tile = state.board[i];
       if (!tile) continue;
       activeIds.add(tile.id);
+      const row = Math.floor(i / GRID_SIZE);
+      const col = i % GRID_SIZE;
       let node = tileEls.get(tile.id);
       if (!node) {
-        node = el('div', 'g2048-tile', String(tile.value));
+        const text = String(tile.value);
+        node = el('div', 'g2048-tile', text);
+        node.dataset['digits'] = String(Math.min(text.length, 5));
         if (tile.value > 2048) {
           node.dataset['tier'] = 'super';
         } else {
-          node.dataset['value'] = String(tile.value);
+          node.dataset['value'] = text;
         }
         tileEls.set(tile.id, node);
         tileLayer.append(node);
       }
+      node.style.setProperty('--col', String(col));
+      node.style.setProperty('--row', String(row));
       node.classList.toggle('is-new', tile.isNew === true);
       node.classList.toggle('is-merged', tile.merged === true);
-      applyTileLayout(node, tile, cellPx, step);
     }
 
     for (const [id, node] of tileEls.entries()) {
@@ -351,7 +293,6 @@ export function mount2048(
         pointerId: e.pointerId,
         startX: e.clientX,
         startY: e.clientY,
-        committed: false,
       };
     },
     opts,
@@ -360,7 +301,7 @@ export function mount2048(
   window.addEventListener(
     'pointermove',
     (e: PointerEvent) => {
-      if (!swipe || swipe.pointerId !== e.pointerId || swipe.committed) return;
+      if (!swipe || swipe.pointerId !== e.pointerId) return;
       if (e.pointerType === 'mouse' && e.buttons === 0) {
         swipe = null;
         return;
@@ -369,7 +310,7 @@ export function mount2048(
       const dy = e.clientY - swipe.startY;
       if (Math.hypot(dx, dy) < SWIPE_THRESHOLD_PX) return;
 
-      swipe.committed = true;
+      swipe = null;
       if (Math.abs(dx) >= Math.abs(dy)) {
         doMove(dx > 0 ? 'right' : 'left');
       } else {
@@ -420,17 +361,11 @@ export function mount2048(
     opts,
   );
 
-  const resizeObserver = new ResizeObserver(() => {
-    renderTiles();
-  });
-  resizeObserver.observe(boardFrame);
-
   persist();
   renderAll();
 
   return {
     unmount(): void {
-      resizeObserver.disconnect();
       abortController.abort();
     },
   };

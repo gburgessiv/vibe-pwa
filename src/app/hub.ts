@@ -1,41 +1,8 @@
 import type { GameModule } from '../games/types';
+import { createSvgIcon, el } from '../lib/dom';
 import type { AppStore } from '../lib/storage';
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
 const SPEAKER_BODY_PATH = 'M11 5L6 9H2v6h4l5 4V5z';
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) {
-    node.className = className;
-  }
-  if (text !== undefined) {
-    node.textContent = text;
-  }
-  return node;
-}
-
-function createSvgIcon(paths: readonly string[]): SVGElement {
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '2');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  svg.setAttribute('aria-hidden', 'true');
-
-  for (const d of paths) {
-    const path = document.createElementNS(SVG_NS, 'path');
-    path.setAttribute('d', d);
-    svg.append(path);
-  }
-  return svg;
-}
 
 function toSafeId(gameId: string): string {
   return gameId.toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
@@ -70,7 +37,7 @@ export function createSoundToggleButton(store: AppStore): HTMLButtonElement {
 }
 
 export function createBackIcon(): SVGElement {
-  return createSvgIcon(['M15 18l-6-6 6-6']);
+  return createSvgIcon('M15 18l-6-6 6-6');
 }
 
 function createGameCard(
@@ -101,7 +68,7 @@ function createGameCard(
     el('span', 'game-controls-desktop', game.controlsSummary.desktop),
   );
 
-  const playBtn = el('button', 'play-btn', 'Play');
+  const playBtn = el('button', 'primary-btn play-btn', 'Play');
   playBtn.type = 'button';
   playBtn.id = `play-game-${toSafeId(game.id)}`;
   playBtn.setAttribute('aria-label', `Play ${game.title}`);

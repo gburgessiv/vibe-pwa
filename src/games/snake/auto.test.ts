@@ -181,32 +181,15 @@ describe('chooseAutoDirection & stepSnakeAuto', () => {
   });
 
   it('takes the winning move when eating the final empty cell on the board', () => {
-    const snake: Point[] = [
-      { x: 1, y: 0 },
-      { x: 2, y: 0 },
-      { x: 3, y: 0 },
-      { x: 4, y: 0 },
-      { x: 4, y: 1 },
-      { x: 3, y: 1 },
-      { x: 2, y: 1 },
-      { x: 1, y: 1 },
-      { x: 0, y: 1 },
-      { x: 0, y: 2 },
-      { x: 1, y: 2 },
-      { x: 2, y: 2 },
-      { x: 3, y: 2 },
-      { x: 4, y: 2 },
-      { x: 4, y: 3 },
-      { x: 3, y: 3 },
-      { x: 2, y: 3 },
-      { x: 1, y: 3 },
-      { x: 0, y: 3 },
-      { x: 0, y: 4 },
-      { x: 1, y: 4 },
-      { x: 2, y: 4 },
-      { x: 3, y: 4 },
-      { x: 4, y: 4 },
-    ];
+    const snake: Point[] = [];
+    for (let y = 0; y < 5; y += 1) {
+      for (let i = 0; i < 5; i += 1) {
+        const x = y % 2 === 0 ? i : 4 - i;
+        if (x !== 0 || y !== 0) {
+          snake.push({ x, y });
+        }
+      }
+    }
     const almostWon = makeState({
       cols: 5,
       rows: 5,
