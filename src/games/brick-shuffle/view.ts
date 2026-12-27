@@ -49,6 +49,7 @@ interface DragSession {
   blockIndex: number;
   element: HTMLElement;
   isHoriz: boolean;
+  cellPx: number;
   startClient: number;
   startCoord: number;
   minCoord: number;
@@ -122,10 +123,8 @@ export function mountBrickShuffle(
   let drag: DragSession | null = null;
   let winTimer: number | null = null;
   let showOverlay = false;
-  let pickerOpen = false;
-  let cellPx = 0;
 
-  const brickElements = new Map<number, HTMLElement>();
+  let brickElements: HTMLElement[] = [];
 
   // Root DOM
   const root = el('div', 'game-root bs-root');
@@ -294,6 +293,13 @@ export function mountBrickShuffle(
     const session = drag;
     drag = null;
     session.element.classList.remove('is-dragging');
+    try {
+      if (gridWell.hasPointerCapture(session.pointerId)) {
+        gridWell.releasePointerCapture(session.pointerId);
+      }
+    } catch {
+      // Ignore synthetic events without active capture support.
+    }
   };
 
   const saveCursor = (): void => {
@@ -309,22 +315,24 @@ export function mountBrickShuffle(
     context.reportScore(countSolvedInPacks());
   };
 
-  const measureCellPx = (): number => {
-    cellPx = gridWell.clientWidth / BOARD_SIZE;
-    return cellPx;
-  };
-
   const applyBrickTransform = (
     brickEl: HTMLElement,
     block: Block,
     extraPx = 0,
+    extraCells = 0,
   ): void => {
-    const unitPct = 100 / BOARD_SIZE;
-    brickEl.style.width = `${(block.orientation === 'h' ? block.length : 1) * unitPct}%`;
-    brickEl.style.height = `${(block.orientation === 'v' ? block.length : 1) * unitPct}%`;
-    const baseX = block.x * cellPx + (block.orientation === 'h' ? extraPx : 0);
-    const baseY = block.y * cellPx + (block.orientation === 'v' ? extraPx : 0);
-    brickEl.style.transform = `translate3d(${baseX}px, ${baseY}px, 0)`;
+    const isHoriz = block.orientation === 'h';
+    const spanX = isHoriz ? block.length : 1;
+    const spanY = isHoriz ? 1 : block.length;
+    const x = block.x + (isHoriz ? extraCells : 0);
+    const y = block.y + (isHoriz ? 0 : extraCells);
+    const pctX = (x / spanX) * 100;
+    const pctY = (y / spanY) * 100;
+    const tx =
+      extraPx !== 0 && isHoriz ? `calc(${pctX}% + ${extraPx}px)` : `${pctX}%`;
+    const ty =
+      extraPx !== 0 && !isHoriz ? `calc(${pctY}% + ${extraPx}px)` : `${pctY}%`;
+    brickEl.style.transform = `translate3d(${tx}, ${ty}, 0)`;
   };
 
   const renderHint = (): void => {
@@ -348,9 +356,8 @@ export function mountBrickShuffle(
   };
 
   const syncBricks = (exiting = false): void => {
-    measureCellPx();
     for (const [i, block] of state.blocks.entries()) {
-      const brickEl = brickElements.get(i);
+      const brickEl = brickElements[i];
       if (!brickEl) continue;
       brickEl.classList.toggle(
         'is-selected',
@@ -360,7 +367,7 @@ export function mountBrickShuffle(
       const isTargetExiting = exiting && i === 0;
       brickEl.classList.toggle('is-exiting', isTargetExiting);
       if (isTargetExiting) {
-        applyBrickTransform(brickEl, block, cellPx * 1.15);
+        applyBrickTransform(brickEl, block, 0, 1.15);
       } else if (drag?.blockIndex !== i) {
         applyBrickTransform(brickEl, block);
       }
@@ -418,32 +425,29 @@ export function mountBrickShuffle(
   };
 
   const openPicker = (): void => {
-    if (pickerOpen) return;
-    cancelActiveDrag();
+    if (pickerDialog.open) return;
+    if (drag) {
+      cancelActiveDrag();
+      syncBricks();
+    }
     if (winTimer !== null) {
       clearWinTimer();
       showOverlay = true;
     }
-    pickerOpen = true;
     pickerDialog.showModal();
     syncUi();
     renderPicker();
   };
 
-  const closePicker = (restoreFocus = true): void => {
-    if (!pickerOpen) return;
-    pickerOpen = false;
+  const closePicker = (): void => {
     if (pickerDialog.open) {
       pickerDialog.close();
-    }
-    syncUi();
-    if (restoreFocus) {
-      levelPill.focus({ preventScroll: true });
     }
   };
 
   const syncUi = (): void => {
     const pack = PUZZLE_PACKS[difficulty];
+    const isPickerOpen = pickerDialog.open;
     for (const [diff, btn] of tabButtons.entries()) {
       btn.setAttribute('aria-selected', String(diff === difficulty));
     }
@@ -453,7 +457,7 @@ export function mountBrickShuffle(
       'aria-label',
       `Choose puzzle, ${index + 1} of ${pack.puzzles.length}`,
     );
-    levelPill.setAttribute('aria-expanded', String(pickerOpen));
+    levelPill.setAttribute('aria-expanded', String(isPickerOpen));
     prevBtn.disabled = index <= 0;
     nextBtn.disabled = index >= pack.puzzles.length - 1;
 
@@ -468,8 +472,8 @@ export function mountBrickShuffle(
     undoBtn.disabled = state.history.length === 0 || state.solved;
     hintBtn.disabled = state.solved;
 
-    overlay.hidden = !showOverlay || pickerOpen;
-    gridWell.inert = showOverlay || pickerOpen;
+    overlay.hidden = !showOverlay || isPickerOpen;
+    gridWell.inert = showOverlay || isPickerOpen;
     if (overlay.hidden) return;
     const isOptimal = state.moves <= state.par;
     overlayMeta.textContent = `Moves ${state.moves} • Par ${state.par}`;
@@ -509,18 +513,22 @@ export function mountBrickShuffle(
   };
 
   const buildBrickElements = (): void => {
-    for (const brickEl of brickElements.values()) {
+    for (const brickEl of brickElements) {
       brickEl.remove();
     }
-    brickElements.clear();
+    brickElements = [];
 
+    const unitPct = 100 / BOARD_SIZE;
     for (const [i, block] of state.blocks.entries()) {
       const brickEl = el('div', 'bs-brick');
       brickEl.setAttribute('role', 'button');
       brickEl.tabIndex = 0;
+      brickEl.dataset['index'] = String(i);
       brickEl.dataset['kind'] =
         i === 0 ? 'target' : `${block.orientation}${block.length}`;
       brickEl.dataset['orientation'] = block.orientation;
+      brickEl.style.width = `${(block.orientation === 'h' ? block.length : 1) * unitPct}%`;
+      brickEl.style.height = `${(block.orientation === 'v' ? block.length : 1) * unitPct}%`;
       brickEl.setAttribute(
         'aria-label',
         i === 0
@@ -538,127 +546,140 @@ export function mountBrickShuffle(
       }
       brickEl.append(face);
 
-      brickEl.addEventListener(
-        'pointerdown',
-        (e: PointerEvent) => {
-          if (e.button !== 0 || !e.isPrimary || state.solved) return;
-          e.preventDefault();
-          cancelActiveDrag();
-          brickEl.focus({ preventScroll: true });
-          selectedIndex = i;
-          const activeBlock = state.blocks[i];
-          if (!activeBlock) return;
-          measureCellPx();
-          const bounds = getSlideBounds(state.blocks, i);
-          const isHoriz = activeBlock.orientation === 'h';
-          drag = {
-            pointerId: e.pointerId,
-            blockIndex: i,
-            element: brickEl,
-            isHoriz,
-            startClient: isHoriz ? e.clientX : e.clientY,
-            startCoord: isHoriz ? activeBlock.x : activeBlock.y,
-            minCoord: bounds.min,
-            maxCoord: bounds.max,
-            currentOffsetPx: 0,
-          };
-          brickEl.classList.add('is-dragging');
-          try {
-            brickEl.setPointerCapture(e.pointerId);
-          } catch {
-            // Ignore synthetic events without active capture support.
-          }
-          syncBricks();
-        },
-        opts,
-      );
-
-      brickEl.addEventListener(
-        'pointermove',
-        (e: PointerEvent) => {
-          if (!drag || drag.pointerId !== e.pointerId) return;
-          const deltaPx =
-            (drag.isHoriz ? e.clientX : e.clientY) - drag.startClient;
-          const minPx = (drag.minCoord - drag.startCoord) * cellPx;
-          const maxPx = (drag.maxCoord - drag.startCoord) * cellPx;
-          const clamped = Math.max(minPx, Math.min(maxPx, deltaPx));
-          drag.currentOffsetPx = clamped;
-          const activeBlock = state.blocks[drag.blockIndex];
-          if (activeBlock) {
-            applyBrickTransform(drag.element, activeBlock, clamped);
-          }
-        },
-        opts,
-      );
-
-      const finishDrag = (e: PointerEvent, commit: boolean): void => {
-        if (!drag || drag.pointerId !== e.pointerId) return;
-        const session = drag;
-        drag = null;
-        session.element.classList.remove('is-dragging');
-        if (!commit) {
-          syncBricks();
-          return;
-        }
-        const deltaCells =
-          cellPx > 0 ? Math.round(session.currentOffsetPx / cellPx) : 0;
-        const targetCoord = Math.max(
-          session.minCoord,
-          Math.min(session.maxCoord, session.startCoord + deltaCells),
-        );
-        if (targetCoord !== session.startCoord) {
-          commitMove(session.blockIndex, targetCoord);
-        } else {
-          syncBricks();
-        }
-      };
-
-      brickEl.addEventListener(
-        'pointerup',
-        (e: PointerEvent) => {
-          finishDrag(e, true);
-        },
-        opts,
-      );
-      brickEl.addEventListener(
-        'pointercancel',
-        (e: PointerEvent) => {
-          finishDrag(e, false);
-        },
-        opts,
-      );
-      brickEl.addEventListener(
-        'lostpointercapture',
-        (e: PointerEvent) => {
-          finishDrag(e, false);
-        },
-        opts,
-      );
-
-      brickEl.addEventListener(
-        'focus',
-        () => {
-          if (state.solved) return;
-          selectedIndex = i;
-          syncBricks();
-        },
-        opts,
-      );
-
-      brickElements.set(i, brickEl);
+      brickElements.push(brickEl);
       gridWell.append(brickEl);
     }
   };
 
+  const getBrickFromTarget = (
+    target: EventTarget | null,
+  ): { index: number; element: HTMLElement } | null => {
+    const element =
+      target instanceof Element
+        ? target.closest<HTMLElement>('.bs-brick')
+        : null;
+    if (!element) return null;
+    const brickIndex = Number(element.dataset['index']);
+    return Number.isInteger(brickIndex) && brickIndex >= 0
+      ? { index: brickIndex, element }
+      : null;
+  };
+
+  const finishDrag = (e: PointerEvent, commit: boolean): void => {
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const session = drag;
+    cancelActiveDrag();
+    if (!commit) {
+      syncBricks();
+      return;
+    }
+    const deltaCells =
+      session.cellPx > 0
+        ? Math.round(session.currentOffsetPx / session.cellPx)
+        : 0;
+    const targetCoord = Math.max(
+      session.minCoord,
+      Math.min(session.maxCoord, session.startCoord + deltaCells),
+    );
+    if (targetCoord !== session.startCoord) {
+      commitMove(session.blockIndex, targetCoord);
+    } else {
+      syncBricks();
+    }
+  };
+
+  // Delegated brick pointer & focus listeners (registered once on gridWell)
+  gridWell.addEventListener(
+    'pointerdown',
+    (e: PointerEvent) => {
+      if (e.button !== 0 || !e.isPrimary || state.solved) return;
+      const hit = getBrickFromTarget(e.target);
+      if (!hit) return;
+      const activeBlock = state.blocks[hit.index];
+      if (!activeBlock) return;
+      e.preventDefault();
+      cancelActiveDrag();
+      selectedIndex = hit.index;
+      const bounds = getSlideBounds(state.blocks, hit.index);
+      const isHoriz = activeBlock.orientation === 'h';
+      drag = {
+        pointerId: e.pointerId,
+        blockIndex: hit.index,
+        element: hit.element,
+        isHoriz,
+        cellPx: gridWell.getBoundingClientRect().width / BOARD_SIZE,
+        startClient: isHoriz ? e.clientX : e.clientY,
+        startCoord: isHoriz ? activeBlock.x : activeBlock.y,
+        minCoord: bounds.min,
+        maxCoord: bounds.max,
+        currentOffsetPx: 0,
+      };
+      hit.element.classList.add('is-dragging');
+      try {
+        gridWell.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic events without active capture support.
+      }
+      hit.element.focus({ preventScroll: true });
+      syncBricks();
+    },
+    opts,
+  );
+
+  gridWell.addEventListener(
+    'pointermove',
+    (e: PointerEvent) => {
+      if (!drag || drag.pointerId !== e.pointerId) return;
+      const deltaPx = (drag.isHoriz ? e.clientX : e.clientY) - drag.startClient;
+      const minPx = (drag.minCoord - drag.startCoord) * drag.cellPx;
+      const maxPx = (drag.maxCoord - drag.startCoord) * drag.cellPx;
+      const clamped = Math.max(minPx, Math.min(maxPx, deltaPx));
+      drag.currentOffsetPx = clamped;
+      const activeBlock = state.blocks[drag.blockIndex];
+      if (activeBlock) {
+        applyBrickTransform(drag.element, activeBlock, clamped);
+      }
+    },
+    opts,
+  );
+
+  gridWell.addEventListener(
+    'pointerup',
+    (e: PointerEvent) => {
+      finishDrag(e, true);
+    },
+    opts,
+  );
+  gridWell.addEventListener(
+    'pointercancel',
+    (e: PointerEvent) => {
+      finishDrag(e, false);
+    },
+    opts,
+  );
+  gridWell.addEventListener(
+    'lostpointercapture',
+    (e: PointerEvent) => {
+      finishDrag(e, false);
+    },
+    opts,
+  );
+  gridWell.addEventListener(
+    'focusin',
+    (e: FocusEvent) => {
+      if (state.solved || drag) return;
+      const hit = getBrickFromTarget(e.target);
+      if (!hit) return;
+      selectedIndex = hit.index;
+      syncBricks();
+    },
+    opts,
+  );
+
   const loadPuzzle = (nextDiff: Difficulty, nextIdx: number): void => {
     clearWinTimer();
     cancelActiveDrag();
-    if (pickerOpen) {
-      pickerOpen = false;
-      if (pickerDialog.open) {
-        pickerDialog.close();
-      }
-    }
+    closePicker();
     difficulty = nextDiff;
     const pack = PUZZLE_PACKS[difficulty];
     index = Math.max(0, Math.min(pack.puzzles.length - 1, nextIdx));
@@ -713,13 +734,7 @@ export function mountBrickShuffle(
 
   // Wire controls
   levelPill.addEventListener('click', openPicker, opts);
-  pickerCloseBtn.addEventListener(
-    'click',
-    () => {
-      closePicker();
-    },
-    opts,
-  );
+  pickerCloseBtn.addEventListener('click', closePicker, opts);
   pickerGrid.addEventListener(
     'click',
     (e: MouseEvent) => {
@@ -735,7 +750,6 @@ export function mountBrickShuffle(
         return;
       }
       loadPuzzle(difficulty, idx);
-      levelPill.focus({ preventScroll: true });
     },
     opts,
   );
@@ -772,11 +786,9 @@ export function mountBrickShuffle(
   pickerDialog.addEventListener(
     'close',
     () => {
-      if (pickerOpen) {
-        pickerOpen = false;
-        syncUi();
-        levelPill.focus({ preventScroll: true });
-      }
+      if (pickerDialog.open) return;
+      syncUi();
+      levelPill.focus({ preventScroll: true });
     },
     opts,
   );
@@ -817,7 +829,7 @@ export function mountBrickShuffle(
     'keydown',
     (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (pickerOpen) return;
+      if (pickerDialog.open) return;
       if (isInteractiveControl(e.target)) return;
 
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -859,22 +871,16 @@ export function mountBrickShuffle(
     opts,
   );
 
-  const resizeObserver = new ResizeObserver(() => {
-    syncBricks(state.solved && !showOverlay);
-  });
-  resizeObserver.observe(gridWell);
-
   // Initialize board
   loadPuzzle(difficulty, index);
 
   return {
     unmount(): void {
       clearWinTimer();
+      abortController.abort();
       if (pickerDialog.open) {
         pickerDialog.close();
       }
-      resizeObserver.disconnect();
-      abortController.abort();
     },
   };
 }

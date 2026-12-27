@@ -34,7 +34,7 @@ export interface PieceMeta {
   readonly maxPos: number;
 }
 
-export function cellIndex(piece: PieceMeta, coord: number): number {
+function cellIndex(piece: PieceMeta, coord: number): number {
   return piece.isHoriz
     ? piece.fixed * BOARD_SIZE + coord
     : coord * BOARD_SIZE + piece.fixed;
@@ -63,7 +63,7 @@ export function packKey(
   return positions.join('');
 }
 
-export function fillOccupancy(
+function fillOccupancy(
   meta: readonly PieceMeta[],
   positions: Uint8Array,
   occupied: Uint8Array,
@@ -77,6 +77,51 @@ export function fillOccupancy(
       occupied[cellIndex(piece, pos + step)] = 1;
     }
   }
+}
+
+/**
+ * Visits reachable neighbor state keys in place without allocating Uint8Arrays
+ * for already-visited states. `current` temporarily holds the candidate
+ * neighbor state during `onCandidate` (so callers may snapshot it via
+ * `current.slice()`) and is restored afterward. Returns `true` if
+ * `onCandidate` stopped early.
+ */
+export function visitNeighbors(
+  meta: readonly PieceMeta[],
+  current: Uint8Array,
+  occupied: Uint8Array,
+  useNumericKey: boolean,
+  onCandidate: (
+    key: number | string,
+    pieceIndex: number,
+    nextPos: number,
+  ) => boolean,
+): boolean {
+  fillOccupancy(meta, current, occupied);
+  for (let i = 0; i < meta.length; i += 1) {
+    const piece = meta[i];
+    const pos = current[i];
+    if (!piece || pos === undefined) continue;
+
+    // Slide backward
+    for (let next = pos - 1; next >= 0; next -= 1) {
+      if (occupied[cellIndex(piece, next)] !== 0) break;
+      current[i] = next;
+      const keepGoing = onCandidate(packKey(current, useNumericKey), i, next);
+      current[i] = pos;
+      if (!keepGoing) return true;
+    }
+
+    // Slide forward
+    for (let next = pos + 1; next <= piece.maxPos; next += 1) {
+      if (occupied[cellIndex(piece, next + piece.length - 1)] !== 0) break;
+      current[i] = next;
+      const keepGoing = onCandidate(packKey(current, useNumericKey), i, next);
+      current[i] = pos;
+      if (!keepGoing) return true;
+    }
+  }
+  return false;
 }
 
 export function solvePuzzle(
@@ -111,88 +156,57 @@ export function solvePuzzle(
   const moveTo: number[] = [-1];
   const occupied = new Uint8Array(CELL_COUNT);
 
+  const reconstructSolution = (fromCursor: number): BrickMove[] => {
+    const solution: BrickMove[] = [{ blockIndex: 0, to: TARGET_WIN_X }];
+    let trace = fromCursor;
+    while (trace > 0) {
+      solution.push({
+        blockIndex: moveBlockIdx[trace] ?? 0,
+        to: moveTo[trace] ?? 0,
+      });
+      trace = parents[trace] ?? -1;
+    }
+    solution.reverse();
+    return solution;
+  };
+
+  const scan = { hitLimit: false };
   let cursor = 0;
   while (cursor < queue.length) {
     const current = queue[cursor];
     if (!current) break;
 
-    fillOccupancy(meta, current, occupied);
-    let hitLimit = false;
-
-    const reconstructSolution = (finalBlockIndex: number, finalTo: number) => {
-      const solution: BrickMove[] = [
-        { blockIndex: finalBlockIndex, to: finalTo },
-      ];
-      let trace = cursor;
-      while (trace > 0) {
-        solution.push({
-          blockIndex: moveBlockIdx[trace] ?? 0,
-          to: moveTo[trace] ?? 0,
-        });
-        trace = parents[trace] ?? -1;
-      }
-      solution.reverse();
-      return solution;
-    };
-
-    const enqueue = (
-      pieceIndex: number,
-      next: number,
-      limitAlreadyHit: boolean,
-    ): SolveResult | 'limit' | null => {
-      if (pieceIndex === 0 && next === TARGET_WIN_X) {
-        const solution = reconstructSolution(0, next);
-        return { solvable: true, minMoves: solution.length, solution };
-      }
-      if (limitAlreadyHit) {
-        return null;
-      }
-      const nextState = current.slice();
-      nextState[pieceIndex] = next;
-      const key = packKey(nextState, useNumericKey);
-      if (visited.has(key)) {
-        return null;
-      }
-      if (queue.length >= maxStates) {
-        return 'limit';
-      }
-      visited.add(key);
-      queue.push(nextState);
-      parents.push(cursor);
-      moveBlockIdx.push(pieceIndex);
-      moveTo.push(next);
-      return null;
-    };
-
-    for (let i = 0; i < count; i += 1) {
-      const piece = meta[i];
-      const pos = current[i];
-      if (!piece || pos === undefined) continue;
-
-      // Slide backward
-      for (let next = pos - 1; next >= 0; next -= 1) {
-        if (occupied[cellIndex(piece, next)] !== 0) break;
-        const outcome = enqueue(i, next, hitLimit);
-        if (outcome === 'limit') {
-          hitLimit = true;
-        } else if (outcome) {
-          return outcome;
+    const won = visitNeighbors(
+      meta,
+      current,
+      occupied,
+      useNumericKey,
+      (key, pieceIndex, nextPos) => {
+        if (pieceIndex === 0 && nextPos === TARGET_WIN_X) {
+          return false;
         }
-      }
-
-      // Slide forward
-      for (let next = pos + 1; next <= piece.maxPos; next += 1) {
-        if (occupied[cellIndex(piece, next + piece.length - 1)] !== 0) break;
-        const outcome = enqueue(i, next, hitLimit);
-        if (outcome === 'limit') {
-          hitLimit = true;
-        } else if (outcome) {
-          return outcome;
+        if (scan.hitLimit || visited.has(key)) {
+          return true;
         }
-      }
+        if (queue.length >= maxStates) {
+          scan.hitLimit = true;
+          return true;
+        }
+        visited.add(key);
+        queue.push(current.slice());
+        parents.push(cursor);
+        moveBlockIdx.push(pieceIndex);
+        moveTo.push(nextPos);
+        return true;
+      },
+    );
+
+    if (won) {
+      const solution = reconstructSolution(cursor);
+      return { solvable: true, minMoves: solution.length, solution };
     }
 
-    if (hitLimit) {
+    if (scan.hitLimit) {
       return { solvable: false, exhausted: true };
     }
 
