@@ -175,53 +175,12 @@ export function mountSnakeGame(
   const dpad = el('div', 'snake-dpad');
   dpad.setAttribute('aria-label', 'Direction controls');
 
-  const wireDpadButtonPress = (
-    btn: HTMLButtonElement,
-    onActivate: () => void,
-  ): (() => void) => {
-    let pressedPointerId: number | null = null;
-    const clearPress = (): void => {
-      if (pressedPointerId !== null || btn.classList.contains('is-pressed')) {
-        pressedPointerId = null;
-        btn.classList.remove('is-pressed');
-      }
-    };
-
-    btn.addEventListener(
-      'pointerdown',
-      (e: PointerEvent) => {
-        if (btn.disabled || e.button !== 0 || !e.isPrimary) return;
-        e.preventDefault();
-        pressedPointerId = e.pointerId;
-        btn.classList.add('is-pressed');
-        onActivate();
-      },
-      listenerOpts,
-    );
-
-    const release = (e: PointerEvent): void => {
-      if (pressedPointerId === e.pointerId) {
-        clearPress();
-      }
-    };
-    btn.addEventListener('pointerup', release, listenerOpts);
-    btn.addEventListener('pointercancel', release, listenerOpts);
-    btn.addEventListener('pointerleave', release, listenerOpts);
-    window.addEventListener('pointerup', release, listenerOpts);
-    window.addEventListener('pointercancel', release, listenerOpts);
-    window.addEventListener('blur', clearPress, listenerOpts);
-
-    // Support keyboard/screen-reader activation without double-firing on pointerdown.
-    btn.addEventListener(
-      'click',
-      (e: MouseEvent) => {
-        if (e.detail === 0 && !btn.disabled) {
-          onActivate();
-        }
-      },
-      listenerOpts,
-    );
-    return clearPress;
+  let pressedDpad: { btn: HTMLButtonElement; pointerId: number } | null = null;
+  const clearDpadPress = (): void => {
+    if (pressedDpad !== null) {
+      pressedDpad.btn.classList.remove('is-pressed');
+      pressedDpad = null;
+    }
   };
 
   const queueBtn = el('button', 'snake-dpad-btn snake-dpad-queue');
@@ -247,22 +206,16 @@ export function mountSnakeGame(
     queueSlotsEl,
     el('span', 'snake-dpad-queue-label', 'Queue'),
   );
-  const clearQueuePress = wireDpadButtonPress(queueBtn, () => {
-    handleQueueToggle();
-  });
   dpad.append(queueBtn);
 
-  const dpadButtons = new Map<Direction, HTMLButtonElement>();
+  const dpadDirByBtn = new Map<HTMLButtonElement, Direction>();
   for (const dir of ['up', 'left', 'down', 'right'] as const) {
     const btn = el('button', `snake-dpad-btn snake-dpad-${dir}`);
     btn.type = 'button';
     btn.id = `dpad-${dir}`;
     btn.setAttribute('aria-label', `Move ${dir}`);
     btn.append(createSvgIcon(ARROW_PATHS[dir], 2.4));
-    wireDpadButtonPress(btn, () => {
-      applyDirectionInput(dir);
-    });
-    dpadButtons.set(dir, btn);
+    dpadDirByBtn.set(btn, dir);
     dpad.append(btn);
   }
 
@@ -292,8 +245,8 @@ export function mountSnakeGame(
     const isQueueActive = turnQueue.mode !== 'idle';
     const stagedDir = turnQueue.mode === 'staged' ? turnQueue.first : null;
     queueBtn.disabled = !isPlaying && !isReady && !isQueueActive;
-    if (queueBtn.disabled) {
-      clearQueuePress();
+    if (queueBtn.disabled && pressedDpad?.btn === queueBtn) {
+      clearDpadPress();
     }
     queueBtn.setAttribute('aria-pressed', String(isQueueActive));
     queueBtn.classList.toggle('is-armed', isQueueActive);
@@ -311,7 +264,7 @@ export function mountSnakeGame(
           ? `Cancel turn queue (${isPaused ? 'paused' : 'waiting for first direction'})`
           : 'Queue 2-step turn',
     );
-    for (const [dir, btn] of dpadButtons) {
+    for (const [btn, dir] of dpadDirByBtn) {
       btn.classList.toggle('is-staged', stagedDir === dir);
     }
 
@@ -562,9 +515,12 @@ export function mountSnakeGame(
     applyDirectionInput(dir);
   };
 
-  const handleBoardPointerEnd = (e: PointerEvent): void => {
+  const handlePointerEnd = (e: PointerEvent): void => {
     if (activePointerId === e.pointerId) {
       activePointerId = null;
+    }
+    if (pressedDpad?.pointerId === e.pointerId) {
+      clearDpadPress();
     }
   };
 
@@ -575,9 +531,64 @@ export function mountSnakeGame(
     }
   };
 
+  const handleWindowBlur = (): void => {
+    clearDpadPress();
+    autoPause();
+  };
+
   const handleVisibilityChange = (): void => {
     if (document.hidden) {
       autoPause();
+    }
+  };
+
+  const getDpadButton = (
+    target: EventTarget | null,
+  ): HTMLButtonElement | null =>
+    target instanceof Element
+      ? target.closest<HTMLButtonElement>('button.snake-dpad-btn')
+      : null;
+
+  const activateDpadButton = (btn: HTMLButtonElement): void => {
+    if (btn === queueBtn) {
+      handleQueueToggle();
+      return;
+    }
+    const dir = dpadDirByBtn.get(btn);
+    if (dir) {
+      applyDirectionInput(dir);
+    }
+  };
+
+  const handleDpadPointerDown = (e: PointerEvent): void => {
+    if (e.button !== 0 || !e.isPrimary) return;
+    const btn = getDpadButton(e.target);
+    if (!btn || btn.disabled) return;
+    e.preventDefault();
+    clearDpadPress();
+    pressedDpad = { btn, pointerId: e.pointerId };
+    btn.classList.add('is-pressed');
+    activateDpadButton(btn);
+  };
+
+  const handleDpadPointerOut = (e: PointerEvent): void => {
+    if (pressedDpad?.pointerId !== e.pointerId) return;
+    const { btn } = pressedDpad;
+    if (
+      e.target instanceof Node &&
+      btn.contains(e.target) &&
+      !(e.relatedTarget instanceof Node && btn.contains(e.relatedTarget))
+    ) {
+      clearDpadPress();
+    }
+  };
+
+  // Support keyboard/screen-reader activation without double-firing on pointerdown.
+  const handleDpadClick = (e: MouseEvent): void => {
+    if (e.detail !== 0) return;
+    const btn = getDpadButton(e.target);
+    if (btn && !btn.disabled) {
+      activateDpadButton(btn);
     }
   };
 
@@ -665,10 +676,13 @@ export function mountSnakeGame(
     });
   }
   pauseBtn.addEventListener('click', handlePauseToggle, listenerOpts);
+  dpad.addEventListener('pointerdown', handleDpadPointerDown, listenerOpts);
+  dpad.addEventListener('pointerout', handleDpadPointerOut, listenerOpts);
+  dpad.addEventListener('click', handleDpadClick, listenerOpts);
   window.addEventListener('keydown', handleKeyDown, listenerOpts);
-  window.addEventListener('blur', autoPause, listenerOpts);
-  window.addEventListener('pointerup', handleBoardPointerEnd, listenerOpts);
-  window.addEventListener('pointercancel', handleBoardPointerEnd, listenerOpts);
+  window.addEventListener('blur', handleWindowBlur, listenerOpts);
+  window.addEventListener('pointerup', handlePointerEnd, listenerOpts);
+  window.addEventListener('pointercancel', handlePointerEnd, listenerOpts);
   document.addEventListener(
     'visibilitychange',
     handleVisibilityChange,
@@ -686,7 +700,7 @@ export function mountSnakeGame(
   );
   boardFrame.addEventListener(
     'lostpointercapture',
-    handleBoardPointerEnd,
+    handlePointerEnd,
     listenerOpts,
   );
 
