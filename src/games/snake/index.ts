@@ -1,24 +1,13 @@
+import { svgEl } from '../../lib/dom';
 import type { GameModule } from '../types';
 import { mountSnakeGame } from './view';
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
 const BODY_PATH_ATTRS = {
   d: 'M72 138 H180 Q208 138 208 110 V88 Q208 62 182 62 H128 Q108 62 108 82 V96',
   fill: 'none',
   'stroke-linecap': 'round',
   'stroke-linejoin': 'round',
 } as const;
-
-function svgEl<K extends keyof SVGElementTagNameMap>(
-  tag: K,
-  attrs: Record<string, string>,
-): SVGElementTagNameMap[K] {
-  const node = document.createElementNS(SVG_NS, tag);
-  for (const [key, value] of Object.entries(attrs)) {
-    node.setAttribute(key, value);
-  }
-  return node;
-}
 
 function createSnakePreview(): SVGElement {
   const svg = svgEl('svg', {

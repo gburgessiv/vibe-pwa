@@ -10,6 +10,10 @@ export interface SeededRng {
 
 const UINT32_MOD = 0x1_0000_0000;
 
+export function randomSeed(): number {
+  return (Date.now() ^ Math.floor(Math.random() * UINT32_MOD)) >>> 0;
+}
+
 /**
  * Deterministic 32-bit Mulberry32 PRNG (algorithm by Tommy Ettinger, 2017;
  * public domain / CC0). Entire state is a single uint32 so `getSeed()` /

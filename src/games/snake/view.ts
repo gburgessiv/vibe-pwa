@@ -1,5 +1,6 @@
 import './snake.css';
 
+import { createSvgIcon, el, isInteractiveControl } from '../../lib/dom';
 import type { GameContext, GameHandle } from '../types';
 import { stepSnakeAuto } from './auto';
 import {
@@ -21,7 +22,6 @@ import {
 } from './engine';
 import { renderSnakeBoard, resizeCanvas } from './renderer';
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
 const SWIPE_THRESHOLD_PX = 22;
 const MAX_FRAME_DT_MS = 140;
 
@@ -57,22 +57,6 @@ const OVERLAY_COPY = {
   gameover: { title: 'Game Over', action: 'Play Again' },
 } as const;
 
-function createArrowSvg(direction: Direction): SVGElement {
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '2.4');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  svg.setAttribute('aria-hidden', 'true');
-
-  const path = document.createElementNS(SVG_NS, 'path');
-  path.setAttribute('d', ARROW_PATHS[direction]);
-  svg.append(path);
-  return svg;
-}
-
 function makeStat(
   labelText: string,
   valueId: string,
@@ -80,24 +64,11 @@ function makeStat(
   root: HTMLElement;
   valueEl: HTMLElement;
 } {
-  const root = document.createElement('div');
-  root.className = 'snake-stat';
-  const label = document.createElement('span');
-  label.className = 'snake-stat-label';
-  label.textContent = labelText;
-  const valueEl = document.createElement('span');
-  valueEl.className = 'snake-stat-value';
+  const root = el('div', 'snake-stat');
+  const valueEl = el('span', 'snake-stat-value', '0');
   valueEl.id = valueId;
-  valueEl.textContent = '0';
-  root.append(label, valueEl);
+  root.append(el('span', 'snake-stat-label', labelText), valueEl);
   return { root, valueEl };
-}
-
-function isInteractiveTarget(target: EventTarget | null): boolean {
-  return (
-    target instanceof Element &&
-    target.closest('button, a, input, select, textarea') !== null
-  );
 }
 
 export function mountSnakeGame(
@@ -124,59 +95,45 @@ export function mountSnakeGame(
   let swipeOriginY = 0;
 
   // Root layout
-  const root = document.createElement('div');
-  root.className = 'snake-root';
+  const root = el('div', 'snake-root');
 
   // HUD
-  const hud = document.createElement('div');
-  hud.className = 'snake-hud';
-  const stats = document.createElement('div');
-  stats.className = 'snake-stats';
+  const hud = el('div', 'snake-hud');
+  const stats = el('div', 'snake-stats');
   const scoreStat = makeStat('Score', 'snake-score');
   const bestStat = makeStat('Best', 'snake-best');
   bestStat.valueEl.textContent = String(highScore);
   stats.append(scoreStat.root, bestStat.root);
 
-  const hudActions = document.createElement('div');
-  hudActions.className = 'snake-hud-actions';
+  const hudActions = el('div', 'snake-hud-actions');
 
-  const autoBtn = document.createElement('button');
+  const autoBtn = el('button', 'icon-btn', 'Auto');
   autoBtn.type = 'button';
   autoBtn.id = 'snake-auto-btn';
-  autoBtn.className = 'icon-btn';
-  autoBtn.textContent = 'Auto';
   autoBtn.setAttribute('aria-label', 'Auto mode');
   autoBtn.title = 'Toggle Auto mode (disables high score for this run)';
 
-  const pauseBtn = document.createElement('button');
+  const pauseBtn = el('button', 'icon-btn', 'Pause');
   pauseBtn.type = 'button';
   pauseBtn.id = 'snake-pause-btn';
-  pauseBtn.className = 'icon-btn';
-  pauseBtn.textContent = 'Pause';
   hudActions.append(autoBtn, pauseBtn);
   hud.append(stats, hudActions);
 
   // Speed selector (1× / 2× / 5× / 10×)
-  const speedBar = document.createElement('div');
-  speedBar.className = 'snake-speed-bar';
+  const speedBar = el('div', 'snake-speed-bar');
   speedBar.setAttribute('role', 'group');
   speedBar.setAttribute('aria-label', 'Game speed');
 
-  const speedLabel = document.createElement('span');
-  speedLabel.className = 'snake-speed-label';
+  const speedLabel = el('span', 'snake-speed-label', 'Speed');
   speedLabel.setAttribute('aria-hidden', 'true');
-  speedLabel.textContent = 'Speed';
 
-  const speedOptions = document.createElement('div');
-  speedOptions.className = 'snake-speed-options';
+  const speedOptions = el('div', 'snake-speed-options');
   const speedButtons = new Map<SnakeSpeedMultiplier, HTMLButtonElement>();
   for (const speed of SNAKE_SPEED_MULTIPLIERS) {
-    const btn = document.createElement('button');
+    const btn = el('button', 'snake-speed-btn', `${speed}×`);
     btn.type = 'button';
     btn.id = `snake-speed-${speed}`;
-    btn.className = 'snake-speed-btn';
     btn.dataset['speed'] = String(speed);
-    btn.textContent = `${speed}×`;
     btn.setAttribute('aria-label', `${speed}× speed`);
     btn.setAttribute('aria-pressed', String(speed === speedMultiplier));
     speedButtons.set(speed, btn);
@@ -185,46 +142,39 @@ export function mountSnakeGame(
   speedBar.append(speedLabel, speedOptions);
 
   // Board
-  const boardSlot = document.createElement('div');
-  boardSlot.className = 'snake-board-slot';
-  const boardFrame = document.createElement('div');
-  boardFrame.className = 'snake-board-frame';
+  const boardSlot = el('div', 'snake-board-slot');
+  const boardFrame = el('div', 'snake-board-frame');
 
-  const canvas = document.createElement('canvas');
-  canvas.className = 'snake-canvas';
+  const canvas = el('canvas', 'snake-canvas');
   canvas.setAttribute('aria-label', 'Snake game board');
   const ctx = canvas.getContext('2d');
 
   // Overlay
-  const overlay = document.createElement('div');
-  overlay.className = 'snake-overlay';
+  const overlay = el('div', 'snake-overlay');
   overlay.setAttribute('role', 'status');
   overlay.setAttribute('aria-live', 'polite');
 
-  const overlayTitle = document.createElement('h2');
-  overlayTitle.className = 'snake-overlay-title';
-  const overlayScore = document.createElement('p');
-  overlayScore.className = 'snake-overlay-score';
-  const overlayBadge = document.createElement('span');
-  overlayBadge.className = 'snake-overlay-badge';
-  overlayBadge.textContent = 'New Best';
+  const overlayTitle = el('h2', 'snake-overlay-title');
+  const overlayScore = el('p', 'snake-overlay-score');
+  const overlayBadge = el('span', 'snake-overlay-badge', 'New Best');
 
-  const actionBtn = document.createElement('button');
+  const actionBtn = el('button', 'snake-action-btn');
   actionBtn.type = 'button';
   actionBtn.id = 'snake-action-btn';
-  actionBtn.className = 'snake-action-btn';
 
-  const overlayHint = document.createElement('p');
-  overlayHint.className = 'snake-overlay-hint';
-  const mobileHint = document.createElement('span');
-  mobileHint.className = 'game-controls-mobile';
-  mobileHint.textContent =
-    'Swipe or D-pad • 2× Queue • Auto (override anytime)';
-  const desktopHint = document.createElement('span');
-  desktopHint.className = 'game-controls-desktop';
-  desktopHint.textContent =
-    'Arrows or WASD • Q queue pair • Auto (override anytime) • Space pause';
-  overlayHint.append(mobileHint, desktopHint);
+  const overlayHint = el('p', 'snake-overlay-hint');
+  overlayHint.append(
+    el(
+      'span',
+      'game-controls-mobile',
+      'Swipe or D-pad • 2× Queue • Auto (override anytime)',
+    ),
+    el(
+      'span',
+      'game-controls-desktop',
+      'Arrows or WASD • Q queue pair • Auto (override anytime) • Space pause',
+    ),
+  );
 
   overlay.append(
     overlayTitle,
@@ -237,8 +187,7 @@ export function mountSnakeGame(
   boardSlot.append(boardFrame);
 
   // D-pad
-  const dpad = document.createElement('div');
-  dpad.className = 'snake-dpad';
+  const dpad = el('div', 'snake-dpad');
   dpad.setAttribute('aria-label', 'Direction controls');
 
   const wireDpadButtonPress = (
@@ -290,37 +239,29 @@ export function mountSnakeGame(
     return clearPress;
   };
 
-  const queueBtn = document.createElement('button');
+  const queueBtn = el('button', 'snake-dpad-btn snake-dpad-queue');
   queueBtn.type = 'button';
   queueBtn.id = 'dpad-queue';
-  queueBtn.className = 'snake-dpad-btn snake-dpad-queue';
   queueBtn.setAttribute('aria-pressed', 'false');
 
-  const queueIdleEl = document.createElement('span');
-  queueIdleEl.className = 'snake-dpad-queue-idle';
+  const queueIdleEl = el('span', 'snake-dpad-queue-idle', '2×');
   queueIdleEl.setAttribute('aria-hidden', 'true');
-  queueIdleEl.textContent = '2×';
 
-  const queueSlotsEl = document.createElement('span');
-  queueSlotsEl.className = 'snake-dpad-queue-slots';
+  const queueSlotsEl = el('span', 'snake-dpad-queue-slots');
   queueSlotsEl.setAttribute('aria-hidden', 'true');
   queueSlotsEl.hidden = true;
 
-  const queueSlotFirstEl = document.createElement('span');
-  queueSlotFirstEl.className = 'snake-dpad-queue-slot';
-  queueSlotFirstEl.textContent = '·';
+  const queueSlotFirstEl = el('span', 'snake-dpad-queue-slot', '·');
+  queueSlotsEl.append(
+    queueSlotFirstEl,
+    el('span', 'snake-dpad-queue-slot', '·'),
+  );
 
-  const queueSlotSecondEl = document.createElement('span');
-  queueSlotSecondEl.className = 'snake-dpad-queue-slot';
-  queueSlotSecondEl.textContent = '·';
-
-  queueSlotsEl.append(queueSlotFirstEl, queueSlotSecondEl);
-
-  const queueLabelEl = document.createElement('span');
-  queueLabelEl.className = 'snake-dpad-queue-label';
-  queueLabelEl.textContent = 'Queue';
-
-  queueBtn.append(queueIdleEl, queueSlotsEl, queueLabelEl);
+  queueBtn.append(
+    queueIdleEl,
+    queueSlotsEl,
+    el('span', 'snake-dpad-queue-label', 'Queue'),
+  );
   const clearQueuePress = wireDpadButtonPress(queueBtn, () => {
     handleQueueToggle();
   });
@@ -328,12 +269,11 @@ export function mountSnakeGame(
 
   const dpadButtons = new Map<Direction, HTMLButtonElement>();
   for (const dir of ['up', 'left', 'down', 'right'] as const) {
-    const btn = document.createElement('button');
+    const btn = el('button', `snake-dpad-btn snake-dpad-${dir}`);
     btn.type = 'button';
     btn.id = `dpad-${dir}`;
-    btn.className = `snake-dpad-btn snake-dpad-${dir}`;
     btn.setAttribute('aria-label', `Move ${dir}`);
-    btn.append(createArrowSvg(dir));
+    btn.append(createSvgIcon(ARROW_PATHS[dir], 2.4));
     wireDpadButtonPress(btn, () => {
       applyDirectionInput(dir);
     });
@@ -567,7 +507,7 @@ export function mountSnakeGame(
     }
 
     if (key === ' ' || key === 'p') {
-      if (key === ' ' && isInteractiveTarget(e.target)) {
+      if (key === ' ' && isInteractiveControl(e.target)) {
         return;
       }
       e.preventDefault();
@@ -580,7 +520,7 @@ export function mountSnakeGame(
     }
 
     if (key === 'Enter') {
-      if (state.status !== 'playing' && !isInteractiveTarget(e.target)) {
+      if (state.status !== 'playing' && !isInteractiveControl(e.target)) {
         e.preventDefault();
         handlePrimaryAction();
       }

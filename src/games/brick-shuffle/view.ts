@@ -1,5 +1,6 @@
 import './brick-shuffle.css';
 
+import { createSvgIcon, el, isInteractiveControl } from '../../lib/dom.ts';
 import type { GameContext, GameHandle } from '../types.ts';
 import {
   createInitialState,
@@ -19,7 +20,6 @@ import {
   type Orientation,
 } from './types.ts';
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
 const DIFFICULTIES: readonly Difficulty[] = ['easy', 'medium', 'hard'];
 const DIFFICULTY_LABELS: Record<Difficulty, string> = {
   easy: 'Easy',
@@ -51,33 +51,7 @@ interface DragSession {
 }
 
 function createIcon(pathD: string): SVGElement {
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '2.3');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS(SVG_NS, 'path');
-  path.setAttribute('d', pathD);
-  svg.append(path);
-  return svg;
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) {
-    node.className = className;
-  }
-  if (text !== undefined) {
-    node.textContent = text;
-  }
-  return node;
+  return createSvgIcon(pathD, 2.3);
 }
 
 function parseProgress(raw: string | null): Map<string, number> {
@@ -124,13 +98,6 @@ function parseCursor(raw: string | null): {
     }
   }
   return { difficulty: 'easy', index: 0 };
-}
-
-function isInteractiveControl(target: EventTarget | null): boolean {
-  return (
-    target instanceof Element &&
-    target.closest('button, a, input, select, textarea') !== null
-  );
 }
 
 export function mountBrickShuffle(

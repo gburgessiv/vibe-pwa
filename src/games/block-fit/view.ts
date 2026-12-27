@@ -1,6 +1,7 @@
 import './block-fit.css';
 
-import { createRng } from '../../lib/rng.ts';
+import { el, isInteractiveControl, isTextInput } from '../../lib/dom.ts';
+import { createRng, randomSeed } from '../../lib/rng.ts';
 import type { GameContext, GameHandle } from '../types.ts';
 import {
   GRID_GAP_PX,
@@ -41,40 +42,6 @@ interface DragSession {
   startY: number;
   moved: boolean;
   target: { readonly row: number; readonly col: number } | null;
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) {
-    node.className = className;
-  }
-  if (text !== undefined) {
-    node.textContent = text;
-  }
-  return node;
-}
-
-function randomSeed(): number {
-  return (Date.now() ^ Math.floor(Math.random() * 0xffff_ffff)) >>> 0;
-}
-
-function isTextInput(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement &&
-    (target.isContentEditable ||
-      target.closest('input, select, textarea') !== null)
-  );
-}
-
-function isInteractiveControl(target: EventTarget | null): boolean {
-  return (
-    target instanceof Element &&
-    target.closest('button, a, input, select, textarea') !== null
-  );
 }
 
 function buildShapeGrid(shape: BlockShape, cellPx: number): HTMLElement {

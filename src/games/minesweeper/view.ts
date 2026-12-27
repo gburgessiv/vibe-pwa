@@ -1,6 +1,7 @@
 import './minesweeper.css';
 
-import { createRng } from '../../lib/rng.ts';
+import { el, isTextInput } from '../../lib/dom.ts';
+import { createRng, randomSeed } from '../../lib/rng.ts';
 import type { GameContext, GameHandle } from '../types.ts';
 import {
   chordCell,
@@ -47,33 +48,6 @@ const KEY_DELTAS: Record<string, readonly [number, number]> = {
   ArrowLeft: [0, -1],
   ArrowRight: [0, 1],
 };
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) {
-    node.className = className;
-  }
-  if (text !== undefined) {
-    node.textContent = text;
-  }
-  return node;
-}
-
-function randomSeed(): number {
-  return (Date.now() ^ Math.floor(Math.random() * 0x1_0000_0000)) >>> 0;
-}
-
-function isTextInput(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement &&
-    (target.isContentEditable ||
-      target.closest('input, select, textarea') !== null)
-  );
-}
 
 interface LongPressSession {
   pointerId: number;
