@@ -5,7 +5,9 @@ import { stepSnakeAuto } from './auto';
 import {
   DEFAULT_SNAKE_CONFIG,
   IDLE_TURN_QUEUE,
+  SNAKE_SPEED_MULTIPLIERS,
   applyDirectionWithQueue,
+  computeEffectiveTickMs,
   createSnakeState,
   pauseGame,
   startGame,
@@ -13,6 +15,7 @@ import {
   togglePause,
   toggleTurnQueue,
   type Direction,
+  type SnakeSpeedMultiplier,
   type SnakeState,
   type TurnQueueState,
 } from './engine';
@@ -111,6 +114,7 @@ export function mountSnakeGame(
   let newBestThisRun = false;
   let autoEnabled = false;
   let autoUsedThisRun = false;
+  let speedMultiplier: SnakeSpeedMultiplier = 1;
   let accumulatorMs = 0;
   let lastFrameMs = performance.now();
   let rafId = 0;
@@ -151,6 +155,34 @@ export function mountSnakeGame(
   pauseBtn.textContent = 'Pause';
   hudActions.append(autoBtn, pauseBtn);
   hud.append(stats, hudActions);
+
+  // Speed selector (1× / 2× / 5× / 10×)
+  const speedBar = document.createElement('div');
+  speedBar.className = 'snake-speed-bar';
+  speedBar.setAttribute('role', 'group');
+  speedBar.setAttribute('aria-label', 'Game speed');
+
+  const speedLabel = document.createElement('span');
+  speedLabel.className = 'snake-speed-label';
+  speedLabel.setAttribute('aria-hidden', 'true');
+  speedLabel.textContent = 'Speed';
+
+  const speedOptions = document.createElement('div');
+  speedOptions.className = 'snake-speed-options';
+  const speedButtons = new Map<SnakeSpeedMultiplier, HTMLButtonElement>();
+  for (const speed of SNAKE_SPEED_MULTIPLIERS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = `snake-speed-${speed}`;
+    btn.className = 'snake-speed-btn';
+    btn.dataset['speed'] = String(speed);
+    btn.textContent = `${speed}×`;
+    btn.setAttribute('aria-label', `${speed}× speed`);
+    btn.setAttribute('aria-pressed', String(speed === speedMultiplier));
+    speedButtons.set(speed, btn);
+    speedOptions.append(btn);
+  }
+  speedBar.append(speedLabel, speedOptions);
 
   // Board
   const boardSlot = document.createElement('div');
@@ -309,7 +341,7 @@ export function mountSnakeGame(
     dpad.append(btn);
   }
 
-  root.append(hud, boardSlot, dpad);
+  root.append(hud, speedBar, boardSlot, dpad);
   container.replaceChildren(root);
 
   const syncUi = (): void => {
@@ -423,6 +455,21 @@ export function mountSnakeGame(
     }
     context.audio.vibrate(6);
     syncUi();
+  };
+
+  const handleSpeedSelect = (nextSpeed: SnakeSpeedMultiplier): void => {
+    if (speedMultiplier === nextSpeed) {
+      return;
+    }
+    const prevSpeed = speedMultiplier;
+    speedMultiplier = nextSpeed;
+    accumulatorMs = Math.min(
+      accumulatorMs,
+      computeEffectiveTickMs(state.tickMs, speedMultiplier),
+    );
+    speedButtons.get(prevSpeed)?.setAttribute('aria-pressed', 'false');
+    speedButtons.get(nextSpeed)?.setAttribute('aria-pressed', 'true');
+    context.audio.vibrate(6);
   };
 
   const handleQueueToggle = (): void => {
@@ -622,29 +669,42 @@ export function mountSnakeGame(
 
     if (state.status === 'playing') {
       accumulatorMs += dt;
-      while (state.status === 'playing' && accumulatorMs >= state.tickMs) {
-        accumulatorMs -= state.tickMs;
+      let frameOutcome: 'ate' | 'won' | 'gameover' | null = null;
+      while (state.status === 'playing') {
+        const effectiveTickMs = computeEffectiveTickMs(
+          state.tickMs,
+          speedMultiplier,
+        );
+        if (accumulatorMs < effectiveTickMs) {
+          break;
+        }
+        accumulatorMs -= effectiveTickMs;
         const result = autoEnabled
           ? stepSnakeAuto(state, config)
           : stepSnake(state, config);
         state = result.state;
 
         if (result.outcome !== 'idle' && result.outcome !== 'moved') {
-          applyScoreReport();
-          if (result.outcome === 'ate') {
-            context.audio.playEat();
-            context.audio.vibrate(14);
-          } else if (result.outcome === 'won') {
+          frameOutcome = result.outcome;
+          if (result.outcome !== 'ate') {
             turnQueue = IDLE_TURN_QUEUE;
-            context.audio.playWin();
-            context.audio.vibrate([20, 40, 20, 40, 40]);
-          } else {
-            turnQueue = IDLE_TURN_QUEUE;
-            context.audio.playGameOver();
-            context.audio.vibrate([45, 35, 65]);
           }
-          syncUi();
         }
+      }
+
+      if (frameOutcome !== null) {
+        applyScoreReport();
+        if (frameOutcome === 'won') {
+          context.audio.playWin();
+          context.audio.vibrate([20, 40, 20, 40, 40]);
+        } else if (frameOutcome === 'gameover') {
+          context.audio.playGameOver();
+          context.audio.vibrate([45, 35, 65]);
+        } else {
+          context.audio.playEat();
+          context.audio.vibrate(14);
+        }
+        syncUi();
       }
     }
 
@@ -654,18 +714,31 @@ export function mountSnakeGame(
     rafId = window.requestAnimationFrame(tick);
   };
 
+  // Blur pointer-clicked HUD controls so Space/Enter keep controlling Pause and Play Again.
+  const wireClickBlur = (
+    btn: HTMLButtonElement,
+    onActivate: () => void,
+  ): void => {
+    btn.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        onActivate();
+        if (e.detail > 0 && document.activeElement === btn) {
+          btn.blur();
+        }
+      },
+      listenerOpts,
+    );
+  };
+
   // Wire listeners with AbortController for clean teardown.
   actionBtn.addEventListener('click', handlePrimaryAction, listenerOpts);
-  autoBtn.addEventListener(
-    'click',
-    (e: MouseEvent) => {
-      handleAutoToggle();
-      if (e.detail > 0 && document.activeElement === autoBtn) {
-        autoBtn.blur();
-      }
-    },
-    listenerOpts,
-  );
+  wireClickBlur(autoBtn, handleAutoToggle);
+  for (const [speed, btn] of speedButtons) {
+    wireClickBlur(btn, () => {
+      handleSpeedSelect(speed);
+    });
+  }
   pauseBtn.addEventListener('click', handlePauseToggle, listenerOpts);
   window.addEventListener('keydown', handleKeyDown, listenerOpts);
   window.addEventListener('blur', autoPause, listenerOpts);
