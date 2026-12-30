@@ -10,7 +10,6 @@ body {
   padding: 0;
   width: 100%;
   height: 100%;
-  height: 100dvh;
   background-color: var(--color-bg);
   color: var(--color-text);
   font-family: var(--font-sans);
@@ -21,6 +20,7 @@ body {
 }
 
 body {
+  height: min(100%, 100dvh);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -486,7 +486,7 @@ a:focus-visible {
 }
 
 .game-board-slot {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-height: 0;
   width: 100%;
   display: flex;
