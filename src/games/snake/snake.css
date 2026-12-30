@@ -57,6 +57,10 @@
   -webkit-user-select: none;
 }
 
+.snake-speed-bar[hidden] {
+  display: none;
+}
+
 .snake-speed-label {
   font-size: 0.7rem;
   font-weight: 700;
@@ -272,7 +276,7 @@
 }
 
 /* Compact desktop D-pad sizing so board dominates while buttons remain clickable */
-@media (hover: hover) and (pointer: fine) and (min-height: 700px) {
+@media (hover: hover) and (pointer: fine) {
   .snake-dpad {
     --dpad-col: 52px;
     --dpad-row: 46px;

@@ -110,10 +110,11 @@ export function mountSnakeGame(
   hudActions.append(autoBtn, pauseBtn);
   hud.append(stats, hudActions);
 
-  // Speed selector (1× / 2× / 5× / 10×)
+  // Speed selector (1× / 2× / 5× / 10×, shown only while Auto mode is enabled)
   const speedBar = el('div', 'snake-speed-bar');
   speedBar.setAttribute('role', 'group');
-  speedBar.setAttribute('aria-label', 'Game speed');
+  speedBar.setAttribute('aria-label', 'Auto mode speed');
+  speedBar.hidden = true;
 
   const speedLabel = el('span', 'snake-speed-label', 'Speed');
   speedLabel.setAttribute('aria-hidden', 'true');
@@ -235,6 +236,7 @@ export function mountSnakeGame(
     const isPaused = state.status === 'paused';
     const isReady = state.status === 'ready';
     autoBtn.setAttribute('aria-pressed', String(autoEnabled));
+    speedBar.hidden = !autoEnabled;
     pauseBtn.disabled = !isPlaying && !isPaused;
     pauseBtn.textContent = isPaused ? 'Resume' : 'Pause';
     pauseBtn.setAttribute(
@@ -320,6 +322,9 @@ export function mountSnakeGame(
     syncUi();
   };
 
+  const currentTickMs = (): number =>
+    computeEffectiveTickMs(state.tickMs, autoEnabled ? speedMultiplier : 1);
+
   const handleAutoToggle = (): void => {
     autoEnabled = !autoEnabled;
     if (autoEnabled && state.status !== 'gameover' && state.status !== 'won') {
@@ -331,6 +336,7 @@ export function mountSnakeGame(
         lastFrameMs = performance.now();
       }
     }
+    accumulatorMs = Math.min(accumulatorMs, currentTickMs());
     context.audio.vibrate(6);
     syncUi();
   };
@@ -341,10 +347,7 @@ export function mountSnakeGame(
     }
     const prevSpeed = speedMultiplier;
     speedMultiplier = nextSpeed;
-    accumulatorMs = Math.min(
-      accumulatorMs,
-      computeEffectiveTickMs(state.tickMs, speedMultiplier),
-    );
+    accumulatorMs = Math.min(accumulatorMs, currentTickMs());
     speedButtons.get(prevSpeed)?.setAttribute('aria-pressed', 'false');
     speedButtons.get(nextSpeed)?.setAttribute('aria-pressed', 'true');
     context.audio.vibrate(6);
@@ -607,10 +610,7 @@ export function mountSnakeGame(
       accumulatorMs += dt;
       let frameOutcome: 'ate' | 'won' | 'gameover' | null = null;
       while (state.status === 'playing') {
-        const effectiveTickMs = computeEffectiveTickMs(
-          state.tickMs,
-          speedMultiplier,
-        );
+        const effectiveTickMs = currentTickMs();
         if (accumulatorMs < effectiveTickMs) {
           break;
         }
