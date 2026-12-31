@@ -1,7 +1,7 @@
 import { validateBlocks } from './format.ts';
 import {
   BOARD_SIZE,
-  TARGET_WIN_X,
+  getTargetWinX,
   type Block,
   type BrickPuzzle,
   type BrickShuffleState,
@@ -34,7 +34,7 @@ function withBlockCoord(
 
 export function isSolved(blocks: readonly Block[]): boolean {
   const target = blocks[0];
-  return target !== undefined && target.x === TARGET_WIN_X;
+  return target !== undefined && target.x === getTargetWinX(target.length);
 }
 
 export function createInitialState(puzzle: BrickPuzzle): BrickShuffleState {

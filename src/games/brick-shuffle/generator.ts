@@ -10,9 +10,9 @@ import {
 import {
   BOARD_SIZE,
   EXIT_ROW,
-  TARGET_LENGTH,
-  TARGET_WIN_X,
+  getTargetWinX,
   type Block,
+  type BlockerLength,
   type BlockLength,
   type Difficulty,
   type Orientation,
@@ -31,6 +31,8 @@ export interface DifficultyFilter {
   readonly seedBlockers: number;
   /** Sample from near the deepest matching states instead of uniformly. */
   readonly preferDeepest: boolean;
+  /** Weighted pool of target brick lengths sampled per layout attempt. */
+  readonly targetLengths: readonly [BlockLength, ...BlockLength[]];
 }
 
 export const DIFFICULTY_FILTERS: Record<Difficulty, DifficultyFilter> = {
@@ -43,6 +45,7 @@ export const DIFFICULTY_FILTERS: Record<Difficulty, DifficultyFilter> = {
     maxStartX: 2,
     seedBlockers: 1,
     preferDeepest: false,
+    targetLengths: [2, 2, 2, 3],
   },
   medium: {
     minPar: 10,
@@ -53,6 +56,7 @@ export const DIFFICULTY_FILTERS: Record<Difficulty, DifficultyFilter> = {
     maxStartX: 2,
     seedBlockers: 2,
     preferDeepest: false,
+    targetLengths: [1, 2, 2, 3],
   },
   hard: {
     minPar: 15,
@@ -63,6 +67,7 @@ export const DIFFICULTY_FILTERS: Record<Difficulty, DifficultyFilter> = {
     maxStartX: 1,
     seedBlockers: 2,
     preferDeepest: true,
+    targetLengths: [1, 2, 2, 3],
   },
 };
 
@@ -83,7 +88,7 @@ function canPlace(
   occupied: Uint8Array,
   x: number,
   y: number,
-  length: BlockLength,
+  length: BlockerLength,
   orientation: Orientation,
 ): boolean {
   if (orientation === 'h' && y === EXIT_ROW) {
@@ -115,22 +120,27 @@ function buildDenseBoard(
   rng: SeededRng,
   targetCount: number,
   filter: DifficultyFilter,
-): Block[] {
-  const tx = rng.nextInt(filter.maxStartX + 1);
+  targetLength: BlockLength,
+): [Block, ...Block[]] {
+  const maxStartX = Math.min(
+    filter.maxStartX,
+    Math.max(0, BOARD_SIZE - targetLength - filter.seedBlockers),
+  );
+  const tx = rng.nextInt(maxStartX + 1);
   const target: Block = {
     x: tx,
     y: EXIT_ROW,
-    length: TARGET_LENGTH,
+    length: targetLength,
     orientation: 'h',
   };
-  const blocks: Block[] = [target];
+  const blocks: [Block, ...Block[]] = [target];
   const occupied = new Uint8Array(CELL_COUNT);
   stampBlock(occupied, target);
 
   for (let b = 0; b < filter.seedBlockers; b += 1) {
     for (let tries = 0; tries < 20; tries += 1) {
-      const length: BlockLength = rng.next() < 0.55 ? 2 : 3;
-      const x = rng.nextRange(tx + TARGET_LENGTH, BOARD_SIZE - 1);
+      const length: BlockerLength = rng.next() < 0.55 ? 2 : 3;
+      const x = rng.nextRange(tx + targetLength, BOARD_SIZE - 1);
       const minY = Math.max(0, EXIT_ROW - length + 1);
       const maxY = Math.min(BOARD_SIZE - length, EXIT_ROW);
       const y = rng.nextRange(minY, maxY);
@@ -145,7 +155,7 @@ function buildDenseBoard(
 
   for (let tries = 0; tries < 180 && blocks.length < targetCount; tries += 1) {
     const orientation: Orientation = rng.next() < 0.5 ? 'h' : 'v';
-    const length: BlockLength = rng.next() < 0.75 ? 2 : 3;
+    const length: BlockerLength = rng.next() < 0.75 ? 2 : 3;
     const maxX = orientation === 'h' ? BOARD_SIZE - length : BOARD_SIZE - 1;
     const maxY = orientation === 'v' ? BOARD_SIZE - length : BOARD_SIZE - 1;
     const x = rng.nextInt(maxX + 1);
@@ -184,10 +194,11 @@ interface CandidateMatch {
 }
 
 function findCandidateFromLayout(
-  blocks: readonly Block[],
+  blocks: readonly [Block, ...Block[]],
   filter: DifficultyFilter,
   rng: SeededRng,
 ): CandidateMatch | null {
+  const targetWinX = getTargetWinX(blocks[0].length);
   const meta = buildPieceMeta(blocks);
   const useNumericKey = meta.length <= MAX_PACKED_PIECES;
   const initial = new Uint8Array(meta.length);
@@ -204,7 +215,7 @@ function findCandidateFromLayout(
   ]);
   const component: Uint8Array[] = [initial];
   const solvedSeeds: Uint8Array[] = [];
-  if ((initial[0] ?? 0) === TARGET_WIN_X) {
+  if ((initial[0] ?? 0) === targetWinX) {
     solvedSeeds.push(initial);
   }
 
@@ -220,7 +231,7 @@ function findCandidateFromLayout(
       compVisited.add(key);
       const copy = current.slice();
       component.push(copy);
-      if ((copy[0] ?? 0) === TARGET_WIN_X) {
+      if ((copy[0] ?? 0) === targetWinX) {
         solvedSeeds.push(copy);
       }
       return true;
@@ -241,6 +252,7 @@ function findCandidateFromLayout(
     queue.push({ state: seedState, dist: 0 });
   }
 
+  const maxTargetX = Math.min(filter.maxTargetX, targetWinX - 1);
   const matching: Array<{ state: Uint8Array; dist: number }> = [];
   cursor = 0;
   while (cursor < queue.length) {
@@ -251,7 +263,7 @@ function findCandidateFromLayout(
     if (
       entry.dist >= filter.minPar &&
       entry.dist <= filter.maxPar &&
-      (entry.state[0] ?? 0) <= filter.maxTargetX
+      (entry.state[0] ?? 0) <= maxTargetX
     ) {
       matching.push(entry);
     }
@@ -337,7 +349,10 @@ export function generatePuzzlePack(options: GeneratePackOptions): PuzzlePack {
     attempt += 1
   ) {
     const desiredBlocks = rng.nextRange(filter.minBlocks, filter.maxBlocks);
-    const layout = buildDenseBoard(rng, desiredBlocks, filter);
+    const targetLength =
+      filter.targetLengths[rng.nextInt(filter.targetLengths.length)] ??
+      filter.targetLengths[0];
+    const layout = buildDenseBoard(rng, desiredBlocks, filter, targetLength);
     if (
       layout.length < filter.minBlocks ||
       !hasExitRowVerticalBlocker(layout)

@@ -112,4 +112,37 @@ describe('brick-shuffle engine', () => {
       RangeError,
     );
   });
+
+  it('handles 1x1 (win x=5) and 1x3 (win x=3) target bricks accurately', () => {
+    const oneByOne: Block[] = [
+      { x: 0, y: 2, length: 1, orientation: 'h' },
+      { x: 3, y: 2, length: 2, orientation: 'v' },
+    ];
+    expect(getSlideBounds(oneByOne, 0)).toEqual({ min: 0, max: 2 });
+    const s1 = createInitialState(makePuzzle(oneByOne, 2));
+    const clearedBlocker = moveBlock(s1, 1, 0);
+    expect(getSlideBounds(clearedBlocker.blocks, 0)).toEqual({
+      min: 0,
+      max: 5,
+    });
+    const atFour = moveBlock(clearedBlocker, 0, 4);
+    expect(atFour.solved).toBe(false);
+    const wonOne = moveBlock(atFour, 0, 5);
+    expect(wonOne.solved).toBe(true);
+    expect(isSolved(wonOne.blocks)).toBe(true);
+
+    const oneByThree: Block[] = [
+      { x: 0, y: 2, length: 3, orientation: 'h' },
+      { x: 3, y: 2, length: 2, orientation: 'v' },
+    ];
+    expect(getSlideBounds(oneByThree, 0)).toEqual({ min: 0, max: 0 });
+    const s3 = createInitialState(makePuzzle(oneByThree, 2));
+    const cleared3 = moveBlock(s3, 1, 0);
+    expect(getSlideBounds(cleared3.blocks, 0)).toEqual({ min: 0, max: 3 });
+    const atTwo = moveBlock(cleared3, 0, 2);
+    expect(atTwo.solved).toBe(false);
+    const wonThree = moveBlock(atTwo, 0, 3);
+    expect(wonThree.solved).toBe(true);
+    expect(isSolved(wonThree.blocks)).toBe(true);
+  });
 });

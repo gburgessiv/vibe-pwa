@@ -4,7 +4,7 @@ import { parseGeneratorArgs } from '../../../scripts/generate-puzzles.ts';
 import { decodePuzzleEntry } from './format.ts';
 import { DIFFICULTY_FILTERS, generatePuzzlePack } from './generator.ts';
 import { solvePuzzle } from './solver.ts';
-import type { Difficulty } from './types.ts';
+import { getTargetWinX, type Difficulty } from './types.ts';
 
 describe('brick-shuffle generator', () => {
   it('generates identical packs deterministically and normalizes uint32 seeds', () => {
@@ -88,7 +88,14 @@ describe('brick-shuffle generator', () => {
           expect(seen.has(puzzle.encoded)).toBe(false);
           seen.add(puzzle.encoded);
 
-          expect(puzzle.blocks[0]?.x).toBeLessThanOrEqual(filter.maxTargetX);
+          const target = puzzle.blocks[0];
+          expect(target).toBeDefined();
+          if (target) {
+            expect(filter.targetLengths).toContain(target.length);
+            expect(target.x).toBeLessThanOrEqual(
+              Math.min(filter.maxTargetX, getTargetWinX(target.length) - 1),
+            );
+          }
           expect(puzzle.blocks.length).toBeGreaterThanOrEqual(filter.minBlocks);
           expect(puzzle.blocks.length).toBeLessThanOrEqual(filter.maxBlocks);
           expect(puzzle.par).toBeGreaterThanOrEqual(filter.minPar);
@@ -103,6 +110,21 @@ describe('brick-shuffle generator', () => {
       }
     },
   );
+
+  it('excludes 1x1 targets on easy while mixing 1x2 and 1x3', () => {
+    expect(DIFFICULTY_FILTERS.easy.targetLengths).not.toContain(1);
+    expect(DIFFICULTY_FILTERS.medium.targetLengths).toContain(1);
+    expect(DIFFICULTY_FILTERS.hard.targetLengths).toContain(1);
+    const easyBatch = generatePuzzlePack({
+      difficulty: 'easy',
+      seed: 700,
+      count: 15,
+    });
+    const easyLengths = new Set(
+      easyBatch.puzzles.map((e) => decodePuzzleEntry(e).blocks[0]?.length),
+    );
+    expect(easyLengths).toEqual(new Set([2, 3]));
+  });
 
   it('validates generator options and maxAttempts exhaustion', () => {
     for (const badCount of [0, -1, 1.5, Number.NaN]) {

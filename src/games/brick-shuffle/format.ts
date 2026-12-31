@@ -1,29 +1,24 @@
 import {
   BOARD_SIZE,
   EXIT_ROW,
-  TARGET_LENGTH,
   type Block,
   type BlockLength,
   type BrickPuzzle,
   type Orientation,
 } from './types.ts';
 
-const KIND_CODES: Record<`${Orientation}${BlockLength}`, string> = {
-  h2: 'h',
-  h3: 'H',
-  v2: 'v',
-  v3: 'V',
-};
-
 const CODE_TO_KIND: ReadonlyMap<
   string,
   { orientation: Orientation; length: BlockLength }
 > = new Map([
+  ['t', { orientation: 'h', length: 1 }],
   ['h', { orientation: 'h', length: 2 }],
   ['H', { orientation: 'h', length: 3 }],
   ['v', { orientation: 'v', length: 2 }],
   ['V', { orientation: 'v', length: 3 }],
 ]);
+
+export const ENCODED_BOARD_RE = /^[thHvV0-9a-z]+$/;
 
 const CELL_COUNT = BOARD_SIZE * BOARD_SIZE;
 
@@ -31,11 +26,18 @@ function cellIndex(x: number, y: number): number {
   return y * BOARD_SIZE + x;
 }
 
+function kindCode(block: Block): string {
+  if (block.orientation === 'h') {
+    if (block.length === 1) return 't';
+    return block.length === 2 ? 'h' : 'H';
+  }
+  if (block.length === 2) return 'v';
+  if (block.length === 3) return 'V';
+  throw new Error('Vertical blocks must have length 2 or 3');
+}
+
 function encodeBlock(block: Block): string {
-  return (
-    KIND_CODES[`${block.orientation}${block.length}`] +
-    cellIndex(block.x, block.y).toString(36)
-  );
+  return kindCode(block) + cellIndex(block.x, block.y).toString(36);
 }
 
 function canonicalizeValidatedBlocks(
@@ -57,31 +59,33 @@ function encodeValidatedBlocks(blocks: readonly [Block, ...Block[]]): string {
 export function validateBlocks(
   blocks: readonly Block[],
 ): asserts blocks is readonly [Block, ...Block[]] {
-  if (blocks.length === 0) {
+  const target = blocks[0];
+  if (!target) {
     throw new Error('Puzzle must contain at least the target block');
   }
 
-  const target = blocks[0];
+  const targetLen: number = target.length;
   if (
-    !target ||
     target.orientation !== 'h' ||
-    target.length !== TARGET_LENGTH ||
+    (targetLen !== 1 && targetLen !== 2 && targetLen !== 3) ||
     target.y !== EXIT_ROW
   ) {
     throw new Error(
-      `Block 0 must be a horizontal length-${TARGET_LENGTH} brick on row ${EXIT_ROW}`,
+      `Block 0 must be a horizontal length 1–3 brick on row ${EXIT_ROW}`,
     );
   }
 
   const occupied = new Uint8Array(CELL_COUNT);
   for (const [i, block] of blocks.entries()) {
-    const orientation: string = block.orientation;
-    const length: number = block.length;
-    if (
-      (orientation !== 'h' && orientation !== 'v') ||
-      (length !== 2 && length !== 3)
-    ) {
-      throw new Error(`Block ${i} has invalid orientation or length`);
+    if (i > 0) {
+      const orientation: string = block.orientation;
+      const length: number = block.length;
+      if (
+        (orientation !== 'h' && orientation !== 'v') ||
+        (length !== 2 && length !== 3)
+      ) {
+        throw new Error(`Block ${i} has invalid orientation or length`);
+      }
     }
     if (!Number.isInteger(block.x) || !Number.isInteger(block.y)) {
       throw new Error(`Block ${i} coordinates must be integers`);
@@ -153,13 +157,10 @@ export function encodePuzzleEntry(
 }
 
 export function decodePuzzleEntry(entry: string): BrickPuzzle {
-  const match = /^([1-9]\d*):([hHvV0-9a-z]+)$/.exec(entry);
-  if (!match) {
-    throw new Error(`Invalid puzzle entry format: ${entry}`);
-  }
-  const parStr = match[1];
-  const boardStr = match[2];
-  if (!parStr || !boardStr) {
+  const match = /^([1-9]\d*):(.+)$/.exec(entry);
+  const parStr = match?.[1];
+  const boardStr = match?.[2];
+  if (!parStr || !boardStr || !ENCODED_BOARD_RE.test(boardStr)) {
     throw new Error(`Invalid puzzle entry format: ${entry}`);
   }
   const par = Number(parStr);

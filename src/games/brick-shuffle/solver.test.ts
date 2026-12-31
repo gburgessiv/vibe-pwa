@@ -124,4 +124,54 @@ describe('brick-shuffle solver', () => {
     expect(packKey(new Uint8Array([1, 2, 3]), false)).toBe('123');
     expect(packKey(new Uint8Array([1, 2, 3]), true)).toBe(83);
   });
+
+  it('solves 1x1 and 1x3 target puzzles optimally', () => {
+    const target1Solved: Block[] = [
+      { x: 5, y: 2, length: 1, orientation: 'h' },
+    ];
+    expect(solvePuzzle(target1Solved)).toEqual({
+      solvable: true,
+      minMoves: 0,
+      solution: [],
+    });
+
+    const target1Puzzle: Block[] = [
+      { x: 0, y: 2, length: 1, orientation: 'h' },
+      { x: 2, y: 1, length: 3, orientation: 'v' },
+      { x: 2, y: 4, length: 2, orientation: 'h' },
+    ];
+    const res1 = solvePuzzle(target1Puzzle);
+    expect(res1.solvable).toBe(true);
+    if (!res1.solvable) return;
+    expect(res1.minMoves).toBe(3);
+    expect(res1.solution[res1.solution.length - 1]).toEqual({
+      blockIndex: 0,
+      to: 5,
+    });
+    expect(replaySolution(target1Puzzle, res1.solution).solved).toBe(true);
+
+    const target3Solved: Block[] = [
+      { x: 3, y: 2, length: 3, orientation: 'h' },
+    ];
+    expect(solvePuzzle(target3Solved)).toEqual({
+      solvable: true,
+      minMoves: 0,
+      solution: [],
+    });
+
+    const target3Puzzle: Block[] = [
+      { x: 0, y: 2, length: 3, orientation: 'h' },
+      { x: 3, y: 1, length: 3, orientation: 'v' },
+      { x: 3, y: 4, length: 2, orientation: 'h' },
+    ];
+    const res3 = solvePuzzle(target3Puzzle);
+    expect(res3.solvable).toBe(true);
+    if (!res3.solvable) return;
+    expect(res3.minMoves).toBe(3);
+    expect(res3.solution[res3.solution.length - 1]).toEqual({
+      blockIndex: 0,
+      to: 3,
+    });
+    expect(replaySolution(target3Puzzle, res3.solution).solved).toBe(true);
+  });
 });
