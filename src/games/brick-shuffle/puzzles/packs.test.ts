@@ -2,60 +2,82 @@ import { describe, expect, it } from 'vitest';
 import { encodeBlocks } from '../format.ts';
 import { DIFFICULTY_FILTERS } from '../generator.ts';
 import { solvePuzzle } from '../solver.ts';
-import type { Difficulty } from '../types.ts';
+import { getTargetWinX, type BlockLength, type Difficulty } from '../types.ts';
 import { getPuzzle, PUZZLE_PACKS, toPack } from './index.ts';
 
 const DIFFICULTIES: readonly Difficulty[] = ['easy', 'medium', 'hard'];
-const EXPECTED_COUNT = 100;
+const EXPECTED_COUNTS: Record<Difficulty, number> = {
+  easy: 200,
+  medium: 500,
+  hard: 750,
+};
 
 describe('prebuilt brick-shuffle puzzle packs', () => {
-  it('bundles 100 valid, unique, BFS-verified puzzles per difficulty', () => {
-    const allEncodings = new Set<string>();
+  it(
+    'bundles 200 easy, 500 medium, and 750 hard valid, unique, BFS-verified puzzles',
+    { timeout: 60_000 },
+    () => {
+      const allEncodings = new Set<string>();
+      let expectedTotal = 0;
 
-    for (const difficulty of DIFFICULTIES) {
-      const pack = PUZZLE_PACKS[difficulty];
-      const filter = DIFFICULTY_FILTERS[difficulty];
+      for (const difficulty of DIFFICULTIES) {
+        const pack = PUZZLE_PACKS[difficulty];
+        const filter = DIFFICULTY_FILTERS[difficulty];
+        const expectedCount = EXPECTED_COUNTS[difficulty];
+        expectedTotal += expectedCount;
 
-      expect(pack.version).toBe(1);
-      expect(pack.difficulty).toBe(difficulty);
-      expect(
-        Number.isInteger(pack.seed) &&
-          pack.seed >= 0 &&
-          pack.seed <= 0xffff_ffff,
-      ).toBe(true);
-      expect(
-        Number.isInteger(pack.nextSeed) &&
-          pack.nextSeed >= 0 &&
-          pack.nextSeed <= 0xffff_ffff,
-      ).toBe(true);
-      expect(pack.puzzles).toHaveLength(EXPECTED_COUNT);
+        expect(pack.version).toBe(1);
+        expect(pack.difficulty).toBe(difficulty);
+        expect(
+          Number.isInteger(pack.seed) &&
+            pack.seed >= 0 &&
+            pack.seed <= 0xffff_ffff,
+        ).toBe(true);
+        expect(
+          Number.isInteger(pack.nextSeed) &&
+            pack.nextSeed >= 0 &&
+            pack.nextSeed <= 0xffff_ffff,
+        ).toBe(true);
+        expect(pack.puzzles).toHaveLength(expectedCount);
 
-      for (let i = 0; i < pack.puzzles.length; i += 1) {
-        const entry = pack.puzzles[i];
-        const puzzle = getPuzzle(difficulty, i);
-        const canonical = encodeBlocks(puzzle.blocks);
+        const seenTargetLengths = new Set<BlockLength>();
+        for (let i = 0; i < pack.puzzles.length; i += 1) {
+          const entry = pack.puzzles[i];
+          const puzzle = getPuzzle(difficulty, i);
+          const canonical = encodeBlocks(puzzle.blocks);
 
-        expect(puzzle.encoded).toBe(canonical);
-        expect(entry).toBe(`${puzzle.par}:${canonical}`);
-        expect(allEncodings.has(canonical)).toBe(false);
-        allEncodings.add(canonical);
+          expect(puzzle.encoded).toBe(canonical);
+          expect(entry).toBe(`${puzzle.par}:${canonical}`);
+          expect(allEncodings.has(canonical)).toBe(false);
+          allEncodings.add(canonical);
 
-        expect(puzzle.par).toBeGreaterThanOrEqual(filter.minPar);
-        expect(puzzle.par).toBeLessThanOrEqual(filter.maxPar);
-        expect(puzzle.blocks.length).toBeGreaterThanOrEqual(filter.minBlocks);
-        expect(puzzle.blocks.length).toBeLessThanOrEqual(filter.maxBlocks);
-        expect(puzzle.blocks[0]?.x).toBeLessThanOrEqual(filter.maxTargetX);
+          const target = puzzle.blocks[0];
+          expect(target).toBeDefined();
+          if (target) {
+            seenTargetLengths.add(target.length);
+            expect(target.x).toBeLessThanOrEqual(
+              Math.min(filter.maxTargetX, getTargetWinX(target.length) - 1),
+            );
+          }
 
-        const solved = solvePuzzle(puzzle.blocks);
-        expect(solved.solvable).toBe(true);
-        if (solved.solvable) {
-          expect(solved.minMoves).toBe(puzzle.par);
+          expect(puzzle.par).toBeGreaterThanOrEqual(filter.minPar);
+          expect(puzzle.par).toBeLessThanOrEqual(filter.maxPar);
+          expect(puzzle.blocks.length).toBeGreaterThanOrEqual(filter.minBlocks);
+          expect(puzzle.blocks.length).toBeLessThanOrEqual(filter.maxBlocks);
+
+          const solved = solvePuzzle(puzzle.blocks);
+          expect(solved.solvable).toBe(true);
+          if (solved.solvable) {
+            expect(solved.minMoves).toBe(puzzle.par);
+          }
         }
-      }
-    }
 
-    expect(allEncodings.size).toBe(DIFFICULTIES.length * EXPECTED_COUNT);
-  });
+        expect(seenTargetLengths).toEqual(new Set(filter.targetLengths));
+      }
+
+      expect(allEncodings.size).toBe(expectedTotal);
+    },
+  );
 
   it('caches decoded puzzles per difficulty and rejects invalid indices', () => {
     const easy0 = getPuzzle('easy', 0);
@@ -66,16 +88,19 @@ describe('prebuilt brick-shuffle puzzle packs', () => {
     expect(hard0.encoded).not.toBe(easy0.encoded);
     expect(hard0.encoded).not.toBe(medium0.encoded);
 
-    expect(() => getPuzzle('easy', -1)).toThrow(/Missing puzzle easy:-1/);
-    expect(() => getPuzzle('hard', EXPECTED_COUNT)).toThrow(
-      /Missing puzzle hard:100/,
-    );
-    expect(() => getPuzzle('easy', 0.5)).toThrow(/Missing puzzle easy:0.5/);
+    expect(() => getPuzzle('easy', -1)).toThrow('Missing puzzle easy:-1');
+    for (const difficulty of DIFFICULTIES) {
+      const count = EXPECTED_COUNTS[difficulty];
+      expect(() => getPuzzle(difficulty, count)).toThrow(
+        `Missing puzzle ${difficulty}:${count}`,
+      );
+    }
+    expect(() => getPuzzle('easy', 0.5)).toThrow('Missing puzzle easy:0.5');
     expect(() => getPuzzle('easy', Number.NaN)).toThrow(
-      /Missing puzzle easy:NaN/,
+      'Missing puzzle easy:NaN',
     );
     expect(() => getPuzzle('easy', Number.POSITIVE_INFINITY)).toThrow(
-      /Missing puzzle easy:Infinity/,
+      'Missing puzzle easy:Infinity',
     );
   });
 
