@@ -1,7 +1,7 @@
 import { validateBlocks } from './format.ts';
 import {
   BOARD_SIZE,
-  TARGET_WIN_X,
+  getTargetWinX,
   type Block,
   type BrickMove,
 } from './types.ts';
@@ -135,6 +135,7 @@ export function solvePuzzle(
   }
 
   const meta = buildPieceMeta(blocks);
+  const targetWinX = getTargetWinX(blocks[0].length);
   const count = meta.length;
   const useNumericKey = count <= MAX_PACKED_PIECES;
 
@@ -143,7 +144,7 @@ export function solvePuzzle(
     initial[i] = b.orientation === 'h' ? b.x : b.y;
   }
 
-  if ((initial[0] ?? 0) === TARGET_WIN_X) {
+  if ((initial[0] ?? 0) === targetWinX) {
     return { solvable: true, minMoves: 0, solution: [] };
   }
 
@@ -157,7 +158,7 @@ export function solvePuzzle(
   const occupied = new Uint8Array(CELL_COUNT);
 
   const reconstructSolution = (fromCursor: number): BrickMove[] => {
-    const solution: BrickMove[] = [{ blockIndex: 0, to: TARGET_WIN_X }];
+    const solution: BrickMove[] = [{ blockIndex: 0, to: targetWinX }];
     let trace = fromCursor;
     while (trace > 0) {
       solution.push({
@@ -182,7 +183,7 @@ export function solvePuzzle(
       occupied,
       useNumericKey,
       (key, pieceIndex, nextPos) => {
-        if (pieceIndex === 0 && nextPos === TARGET_WIN_X) {
+        if (pieceIndex === 0 && nextPos === targetWinX) {
           return false;
         }
         if (scan.hitLimit || visited.has(key)) {

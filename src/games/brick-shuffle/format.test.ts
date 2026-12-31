@@ -59,8 +59,46 @@ describe('brick-shuffle format', () => {
     expect(puzzle.blocks).toHaveLength(sampleBlocks.length);
   });
 
+  it('round-trips 1x1 and 1x3 target bricks and rejects 1x1 non-target blockers', () => {
+    const target1: Block[] = [
+      { x: 5, y: 2, length: 1, orientation: 'h' },
+      { x: 0, y: 0, length: 2, orientation: 'v' },
+    ];
+    const encoded1 = encodeBlocks(target1);
+    expect(encoded1).toBe('thv0');
+    expect(decodeBlocks(encoded1)).toEqual(target1);
+    expect(decodePuzzleEntry(`7:${encoded1}`).blocks).toEqual(target1);
+
+    const target3: Block[] = [
+      { x: 0, y: 2, length: 3, orientation: 'h' },
+      { x: 3, y: 1, length: 2, orientation: 'v' },
+    ];
+    const encoded3 = encodeBlocks(target3);
+    expect(encoded3).toBe('Hcv9');
+    expect(decodeBlocks(encoded3)).toEqual(target3);
+    expect(decodePuzzleEntry(`8:${encoded3}`).blocks).toEqual(target3);
+
+    // Non-target length-1 bricks must be rejected.
+    expect(() =>
+      encodeBlocks([
+        { x: 0, y: 2, length: 2, orientation: 'h' },
+        { x: 0, y: 0, length: 1, orientation: 'h' },
+      ]),
+    ).toThrow();
+    expect(() => decodeBlocks('hct0')).toThrow();
+
+    // Vertical length-1 target and out-of-bounds 1x3 target must be rejected.
+    expect(() =>
+      encodeBlocks([{ x: 0, y: 2, length: 1, orientation: 'v' }]),
+    ).toThrow();
+    expect(() =>
+      encodeBlocks([{ x: 4, y: 2, length: 3, orientation: 'h' }]),
+    ).toThrow();
+    expect(() => decodeBlocks('Hg')).toThrow();
+  });
+
   it('rejects malformed encodings, invalid targets, bounds errors, and overlaps', () => {
-    for (const bad of ['', 'h', 'x0', 'hZ', 'v0', 'h0', 'H0', 'h5']) {
+    for (const bad of ['', 'h', 'x0', 'hZ', 'v0', 'h0', 'H0', 't0', 'h5']) {
       expect(() => decodeBlocks(bad)).toThrow();
     }
 
@@ -69,7 +107,7 @@ describe('brick-shuffle format', () => {
 
     // Target block 0 wrong orientation / length / row / bounds
     expect(() =>
-      encodeBlocks([{ x: 0, y: 2, length: 3, orientation: 'h' }]),
+      encodeBlocks([{ x: 0, y: 2, length: 4 as 2, orientation: 'h' }]),
     ).toThrow();
     expect(() =>
       encodeBlocks([{ x: 0, y: 2, length: 2, orientation: 'v' }]),

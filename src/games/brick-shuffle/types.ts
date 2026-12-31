@@ -1,11 +1,14 @@
 export const BOARD_SIZE = 6;
 export const EXIT_ROW = 2;
-export const TARGET_LENGTH = 2;
-export const TARGET_WIN_X = BOARD_SIZE - TARGET_LENGTH;
 
 export type Orientation = 'h' | 'v';
-export type BlockLength = 2 | 3;
+export type BlockLength = 1 | 2 | 3;
+export type BlockerLength = 2 | 3;
 export type Difficulty = 'easy' | 'medium' | 'hard';
+
+export function getTargetWinX(targetLength: BlockLength): number {
+  return BOARD_SIZE - targetLength;
+}
 
 export interface Block {
   readonly x: number;

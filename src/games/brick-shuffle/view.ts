@@ -15,6 +15,7 @@ import {
   resetState,
   undoMove,
 } from './engine.ts';
+import { ENCODED_BOARD_RE } from './format.ts';
 import { getPuzzle, PUZZLE_PACKS } from './puzzles/index.ts';
 import { getHint } from './solver.ts';
 import {
@@ -75,7 +76,7 @@ function parseProgress(raw: string | null): Map<string, number> {
     }
     for (const [key, value] of Object.entries(parsed)) {
       if (
-        /^[hHvV0-9a-z]+$/.test(key) &&
+        ENCODED_BOARD_RE.test(key) &&
         typeof value === 'number' &&
         Number.isSafeInteger(value) &&
         value > 0
@@ -161,7 +162,7 @@ export function mountBrickShuffle(
   prevBtn.setAttribute('aria-label', 'Previous puzzle');
   prevBtn.append(createIcon('M15 18l-6-6 6-6'));
 
-  const levelPill = el('button', 'icon-btn bs-level-pill', '1 / 100');
+  const levelPill = el('button', 'icon-btn bs-level-pill');
   levelPill.type = 'button';
   levelPill.id = 'bs-level-pill';
   levelPill.setAttribute('aria-haspopup', 'dialog');
@@ -252,7 +253,7 @@ export function mountBrickShuffle(
   const pickerTitleWrap = el('div', 'bs-picker-title-wrap');
   const pickerTitle = el('h2', 'bs-picker-title', 'Easy Puzzles');
   pickerTitle.id = 'bs-picker-title';
-  const pickerSubtitle = el('p', 'bs-picker-subtitle', '0 / 100 solved');
+  const pickerSubtitle = el('p', 'bs-picker-subtitle');
   pickerTitleWrap.append(pickerTitle, pickerSubtitle);
 
   const pickerCloseBtn = el('button', 'icon-btn bs-picker-close');
