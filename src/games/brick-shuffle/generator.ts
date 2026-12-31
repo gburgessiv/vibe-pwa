@@ -31,6 +31,8 @@ export interface DifficultyFilter {
   readonly seedBlockers: number;
   /** Sample from near the deepest matching states instead of uniformly. */
   readonly preferDeepest: boolean;
+  /** Weighted pool of target brick lengths sampled per layout attempt. */
+  readonly targetLengths: readonly [BlockLength, ...BlockLength[]];
 }
 
 export const DIFFICULTY_FILTERS: Record<Difficulty, DifficultyFilter> = {
@@ -43,6 +45,7 @@ export const DIFFICULTY_FILTERS: Record<Difficulty, DifficultyFilter> = {
     maxStartX: 2,
     seedBlockers: 1,
     preferDeepest: false,
+    targetLengths: [2, 2, 2, 3],
   },
   medium: {
     minPar: 10,
@@ -53,6 +56,7 @@ export const DIFFICULTY_FILTERS: Record<Difficulty, DifficultyFilter> = {
     maxStartX: 2,
     seedBlockers: 2,
     preferDeepest: false,
+    targetLengths: [1, 2, 2, 3],
   },
   hard: {
     minPar: 15,
@@ -63,6 +67,7 @@ export const DIFFICULTY_FILTERS: Record<Difficulty, DifficultyFilter> = {
     maxStartX: 1,
     seedBlockers: 2,
     preferDeepest: true,
+    targetLengths: [1, 2, 2, 3],
   },
 };
 
@@ -115,9 +120,12 @@ function buildDenseBoard(
   rng: SeededRng,
   targetCount: number,
   filter: DifficultyFilter,
-  targetLength: BlockLength = 2,
+  targetLength: BlockLength,
 ): [Block, ...Block[]] {
-  const maxStartX = Math.min(filter.maxStartX, getTargetWinX(targetLength) - 1);
+  const maxStartX = Math.min(
+    filter.maxStartX,
+    Math.max(0, BOARD_SIZE - targetLength - filter.seedBlockers),
+  );
   const tx = rng.nextInt(maxStartX + 1);
   const target: Block = {
     x: tx,
@@ -244,6 +252,7 @@ function findCandidateFromLayout(
     queue.push({ state: seedState, dist: 0 });
   }
 
+  const maxTargetX = Math.min(filter.maxTargetX, targetWinX - 1);
   const matching: Array<{ state: Uint8Array; dist: number }> = [];
   cursor = 0;
   while (cursor < queue.length) {
@@ -254,7 +263,7 @@ function findCandidateFromLayout(
     if (
       entry.dist >= filter.minPar &&
       entry.dist <= filter.maxPar &&
-      (entry.state[0] ?? 0) <= filter.maxTargetX
+      (entry.state[0] ?? 0) <= maxTargetX
     ) {
       matching.push(entry);
     }
@@ -340,7 +349,10 @@ export function generatePuzzlePack(options: GeneratePackOptions): PuzzlePack {
     attempt += 1
   ) {
     const desiredBlocks = rng.nextRange(filter.minBlocks, filter.maxBlocks);
-    const layout = buildDenseBoard(rng, desiredBlocks, filter);
+    const targetLength =
+      filter.targetLengths[rng.nextInt(filter.targetLengths.length)] ??
+      filter.targetLengths[0];
+    const layout = buildDenseBoard(rng, desiredBlocks, filter, targetLength);
     if (
       layout.length < filter.minBlocks ||
       !hasExitRowVerticalBlocker(layout)
