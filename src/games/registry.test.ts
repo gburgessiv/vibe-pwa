@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { formatRoute, parseHash } from '../app/router';
 import { GAMES, getGameById } from './registry';
 
 describe('game registry', () => {
@@ -28,6 +29,13 @@ describe('game registry', () => {
     }
     for (const missing of ['', 'unknown', 'SNAKE', 'toString', 'constructor']) {
       expect(getGameById(missing)).toBeUndefined();
+    }
+  });
+
+  it('round-trips every registered game id through hash routing', () => {
+    for (const game of GAMES) {
+      const route = parseHash(formatRoute({ kind: 'game', gameId: game.id }));
+      expect(route).toEqual({ kind: 'game', gameId: game.id });
     }
   });
 });
